@@ -1,0 +1,63 @@
+name: et_smartglass
+description: "ET-SmartGlass mobile application — AI-assisted smart glasses for people with visual impairments."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # State management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # Navigation
+  go_router: ^14.6.2
+
+  # Local storage (SQLite)
+  sqflite: ^2.4.1
+  path: ^1.9.0
+
+  # HTTP client (Backend API)
+  http: ^1.2.2
+  dio: ^5.7.0
+
+  # OCR / Text recognition
+  google_mlkit_text_recognition: ^0.13.1
+
+  # Image picking and camera
+  image_picker: ^1.1.2
+  camera: ^0.11.0+2
+
+  # Permissions
+  permission_handler: ^11.3.1
+
+  # TTS & STT (Abdurahman's services — we consume them)
+  flutter_tts: ^4.2.0
+  speech_to_text: ^7.0.0
+
+  # Shared preferences (lightweight settings)
+  shared_preferences: ^2.3.3
+
+  # Connectivity
+  connectivity_plus: ^6.1.1
+
+  # Utils
+  intl: ^0.19.0
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  riverpod_generator: ^2.6.1
+  build_runner: ^2.4.13
+  mockito: ^5.4.4
+  sqflite_common_ffi: ^2.3.4
+
+flutter:
+  uses-material-design: true
