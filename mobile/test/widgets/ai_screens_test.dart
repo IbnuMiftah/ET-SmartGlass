@@ -78,8 +78,13 @@ void main() {
 
   tearDown(() async {
     await dbService.close();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+      try {
+        await tempDir.delete(recursive: true);
+      } catch (_) {
+        // Windows may still hold a file handle briefly — safe to ignore in tests
+      }
     }
   });
 
