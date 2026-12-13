@@ -89,6 +89,14 @@ void main() {
         find.byType(ObstacleAlertBanner),
       );
       expect(dangerSemantics.label, contains('Danger: obstacle 0.6 m ahead.'));
+      expect(dangerSemantics.label, controller.state.semanticAnnouncement);
+      expect(
+        'Danger: obstacle 0.6 m ahead.'
+            .allMatches(dangerSemantics.label)
+            .length,
+        1,
+      );
+      expect(dangerSemantics.label, endsWith('Simulated telemetry.'));
 
       source.emitReading(
         ObstacleReading(
@@ -177,6 +185,34 @@ void main() {
 
       expect(find.text('Danger'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'non-simulated ObstacleAlertBanner excludes child duplication without simulated suffix',
+    (tester) async {
+      final reading = ObstacleReading(
+        distanceMeters: 1.2,
+        level: ObstacleWarningLevel.danger,
+        receivedAt: DateTime(2026, 12, 14, 10, 0, 0),
+        isSimulated: false,
+      );
+      final state = ObstacleAlertState.fromReading(
+        reading,
+        isSimulatedSource: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(body: ObstacleAlertBanner(state: state)),
+        ),
+      );
+
+      final semantics = tester.getSemantics(find.byType(ObstacleAlertBanner));
+      expect(semantics.label, 'Danger: obstacle 1.2 m ahead.');
+      expect(semantics.label, state.semanticAnnouncement);
+      expect(semantics.label, isNot(contains('Simulated')));
     },
   );
 }

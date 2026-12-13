@@ -17,6 +17,7 @@ class ObstacleAlertBanner extends StatelessWidget {
 
     return Semantics(
       liveRegion: true,
+      excludeSemantics: true,
       label: state.semanticAnnouncement,
       child: Container(
         padding: const EdgeInsets.all(16),

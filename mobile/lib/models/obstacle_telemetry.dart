@@ -133,7 +133,9 @@ class ObstacleAlertState {
   }
 
   /// Concise announcement for TalkBack live regions and [VoiceFeedbackPort].
-  String get semanticAnnouncement => summaryMessage;
+  String get semanticAnnouncement => isSimulatedSource
+      ? '$summaryMessage Simulated telemetry.'
+      : summaryMessage;
 
   String? _formattedDistance() {
     final distance = latestValidReading?.distanceMeters;

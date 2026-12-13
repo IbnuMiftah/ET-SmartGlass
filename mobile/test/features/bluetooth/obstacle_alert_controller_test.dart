@@ -90,7 +90,9 @@ void main() {
       expect(controller.state.isConnected, isTrue);
       expect(controller.state.latestValidReading?.distanceMeters, 0.6);
       expect(controller.state.isSimulatedSource, isTrue);
-      expect(voice.spoken, <String>['Danger: obstacle 0.6 m ahead.']);
+      expect(voice.spoken, <String>[
+        'Danger: obstacle 0.6 m ahead. Simulated telemetry.',
+      ]);
     },
   );
 
@@ -156,7 +158,9 @@ void main() {
       expect(shortStaleController.state.latestValidReading, isNull);
       expect(
         voice.spoken,
-        contains('Sensor reading expired. Path status unknown.'),
+        contains(
+          'Sensor reading expired. Path status unknown. Simulated telemetry.',
+        ),
       );
     },
   );
