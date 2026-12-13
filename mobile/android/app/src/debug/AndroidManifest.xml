@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Allow HTTP cleartext traffic in debug builds only for local FastAPI
+         testing (10.0.2.2, 127.0.0.1 via adb reverse, or LAN IP). -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

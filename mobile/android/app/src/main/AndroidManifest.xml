@@ -39,12 +39,10 @@
     <application
         android:label="ET-SmartGlass"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:icon="@mipmap/ic_launcher">
         <!--
-            android:usesCleartextTraffic="true" allows HTTP (not just HTTPS) connections.
-            Needed for local ESP32-CAM Wi-Fi retrieval on the LAN.
-            Remove this once the backend moves to HTTPS in production.
+            Cleartext HTTP is restricted to debug builds (src/debug/AndroidManifest.xml).
+            Release builds enforce HTTPS by default.
         -->
         <activity
             android:name=".MainActivity"

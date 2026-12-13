@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 
 /// Manages the local SQLite database for history and preferences.
 class DatabaseService {
-  DatabaseService._();
-  static final DatabaseService instance = DatabaseService._();
+  final String? _dbPathOverride;
+
+  DatabaseService({String? dbPath}) : _dbPathOverride = dbPath;
+
+  static final DatabaseService instance = DatabaseService();
 
   Database? _db;
 
@@ -16,7 +19,8 @@ class DatabaseService {
   }
 
   Future<Database> _initDatabase() async {
-    final String dbPath = p.join(await getDatabasesPath(), AppConstants.dbName);
+    final String dbPath =
+        _dbPathOverride ?? p.join(await getDatabasesPath(), AppConstants.dbName);
     return openDatabase(
       dbPath,
       version: AppConstants.dbVersion,
@@ -43,13 +47,48 @@ class DatabaseService {
       )
     ''');
 
-    await db.insert(AppConstants.tablePreferences, {'key': AppConstants.prefTtsSpeed,    'value': '0.5'});
-    await db.insert(AppConstants.tablePreferences, {'key': AppConstants.prefTtsPitch,    'value': '1.0'});
-    await db.insert(AppConstants.tablePreferences, {'key': AppConstants.prefHighContrast,'value': 'false'});
-    await db.insert(AppConstants.tablePreferences, {'key': AppConstants.prefSaveHistory, 'value': 'true'});
+    await db.insert(AppConstants.tablePreferences, {
+      'key': AppConstants.prefTtsSpeed,
+      'value': '0.5',
+    });
+    await db.insert(AppConstants.tablePreferences, {
+      'key': AppConstants.prefTtsPitch,
+      'value': '1.0',
+    });
+    await db.insert(AppConstants.tablePreferences, {
+      'key': AppConstants.prefHighContrast,
+      'value': 'false',
+    });
+    await db.insert(AppConstants.tablePreferences, {
+      'key': AppConstants.prefSaveHistory,
+      'value': 'true',
+    });
   }
 
   // ── History ───────────────────────────────────────────────────────────────
+
+  Future<bool> isHistoryEnabled() async {
+    final val = await getPreference(AppConstants.prefSaveHistory);
+    return (val ?? 'true') == 'true';
+  }
+
+  /// Inserts history only when the save_history preference is enabled.
+  /// Avoids persisting temporary image paths unnecessarily.
+  Future<int?> insertHistoryIfEnabled({
+    required String type,
+    required String result,
+    String? input,
+  }) async {
+    if (!await isHistoryEnabled()) {
+      return null;
+    }
+    return insertHistory(
+      type: type,
+      input: input,
+      result: result,
+      imagePath: null,
+    );
+  }
 
   Future<int> insertHistory({
     required String type,
@@ -69,7 +108,11 @@ class DatabaseService {
 
   Future<List<Map<String, dynamic>>> getHistory({int limit = 50}) async {
     final db = await database;
-    return db.query(AppConstants.tableHistory, orderBy: 'created_at DESC', limit: limit);
+    return db.query(
+      AppConstants.tableHistory,
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
   }
 
   Future<void> deleteHistory(int id) async {
@@ -83,6 +126,11 @@ class DatabaseService {
   }
 
   // ── Preferences ───────────────────────────────────────────────────────────
+
+  Future<bool> isHighContrastEnabled() async {
+    final val = await getPreference(AppConstants.prefHighContrast);
+    return (val ?? 'false') == 'true';
+  }
 
   Future<String?> getPreference(String key) async {
     final db = await database;

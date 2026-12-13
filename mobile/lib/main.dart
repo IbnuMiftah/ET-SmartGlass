@@ -1,22 +1,61 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
+import 'core/services/database_service.dart';
 import 'core/theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ETSmartGlassApp());
+  final highContrastNotifier = ValueNotifier<bool>(false);
+  try {
+    highContrastNotifier.value =
+        await DatabaseService.instance.isHighContrastEnabled();
+  } catch (e) {
+    debugPrint('Startup preference load skipped: $e');
+  }
+
+  runApp(
+    ETSmartGlassApp(
+      highContrastNotifier: highContrastNotifier,
+      router: createAppRouter(highContrastNotifier: highContrastNotifier),
+    ),
+  );
 }
 
 class ETSmartGlassApp extends StatelessWidget {
-  const ETSmartGlassApp({super.key});
+  final ValueNotifier<bool>? highContrastNotifier;
+  final GoRouter? router;
+
+  const ETSmartGlassApp({
+    super.key,
+    this.highContrastNotifier,
+    this.router,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'ET-SmartGlass',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      routerConfig: appRouter,
+    final activeRouter = router ?? appRouter;
+    final notifier = highContrastNotifier;
+
+    if (notifier == null) {
+      return MaterialApp.router(
+        title: 'ET-SmartGlass',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        routerConfig: activeRouter,
+      );
+    }
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: notifier,
+      builder: (_, highContrast, __) {
+        return MaterialApp.router(
+          title: 'ET-SmartGlass',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.themeFor(highContrast: highContrast),
+          routerConfig: activeRouter,
+        );
+      },
     );
   }
 }
