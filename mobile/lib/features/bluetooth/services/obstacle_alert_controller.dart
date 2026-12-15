@@ -1,0 +1,218 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:et_smartglass/core/services/integration_interfaces.dart';
+import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
+import 'package:et_smartglass/models/obstacle_telemetry.dart';
+
+/// Manages obstacle telemetry state transitions, staleness detection,
+/// and throttled accessible voice feedback without relying on network access.
+class ObstacleAlertController extends ChangeNotifier {
+  final ObstacleTelemetryPort _telemetryPort;
+
+  /// Optional accessible voice hook for obstacle state transitions.
+  final VoiceFeedbackPort? voiceFeedback;
+
+  /// Provisional staleness window until hardware BLE cadence is confirmed.
+  final Duration staleAfter;
+
+  /// Cooldown suppressing repeated TTS alerts for identical warning states.
+  final Duration alertRepeatCooldown;
+
+  final DateTime Function() _clock;
+
+  ObstacleAlertState _state;
+  StreamSubscription<bool>? _connectionSub;
+  StreamSubscription<ObstacleReading>? _readingSub;
+  Timer? _staleTimer;
+
+  ObstacleAlertStatus? _lastSpokenStatus;
+  DateTime? _lastSpokenAt;
+  bool _disposed = false;
+
+  ObstacleAlertController({
+    required ObstacleTelemetryPort telemetryPort,
+    this.voiceFeedback,
+    this.staleAfter = const Duration(seconds: 3),
+    this.alertRepeatCooldown = const Duration(seconds: 4),
+    DateTime Function()? clock,
+  }) : _telemetryPort = telemetryPort,
+       _clock = clock ?? DateTime.now,
+       _state = ObstacleAlertState.disconnected(
+         isSimulatedSource: telemetryPort.isSimulated,
+       ) {
+    _connectionSub = _telemetryPort.connectionStatusStream.listen(
+      _handleConnectionChanged,
+      onError: (Object error) {
+        debugPrint('ObstacleAlertController connection stream error: $error');
+        _handleConnectionChanged(false);
+      },
+    );
+    _readingSub = _telemetryPort.obstacleReadingStream.listen(
+      _handleReadingReceived,
+      onError: (Object error) {
+        debugPrint('ObstacleAlertController reading stream error: $error');
+        _transitionToInvalid();
+      },
+    );
+  }
+
+  ObstacleAlertState get state => _state;
+
+  void _handleConnectionChanged(bool connected) {
+    if (_disposed) return;
+
+    if (connected) {
+      if (_state.isConnected) return;
+      _cancelStaleTimer();
+      _setState(
+        ObstacleAlertState.unknown(
+          reason: ObstacleUnknownReason.awaitingReading,
+          isSimulatedSource: _telemetryPort.isSimulated,
+        ),
+      );
+      return;
+    }
+
+    if (!_state.isConnected &&
+        _state.status == ObstacleAlertStatus.disconnected) {
+      return;
+    }
+
+    _cancelStaleTimer();
+    _setState(
+      ObstacleAlertState.disconnected(
+        isSimulatedSource: _telemetryPort.isSimulated,
+      ),
+    );
+  }
+
+  void _handleReadingReceived(ObstacleReading reading) {
+    if (_disposed || !_state.isConnected) return;
+
+    final simulated = _telemetryPort.isSimulated || reading.isSimulated;
+    if (!reading.isValid) {
+      _cancelStaleTimer();
+      _setState(
+        ObstacleAlertState.unknown(
+          reason: ObstacleUnknownReason.invalidReading,
+          isSimulatedSource: simulated,
+        ),
+      );
+      return;
+    }
+
+    final age = _clock().difference(reading.receivedAt);
+    final elapsed = age.isNegative ? Duration.zero : age;
+    if (elapsed >= staleAfter) {
+      _cancelStaleTimer();
+      _setState(
+        ObstacleAlertState.unknown(
+          reason: ObstacleUnknownReason.staleReading,
+          isSimulatedSource: simulated,
+        ),
+      );
+      return;
+    }
+
+    final remaining = staleAfter - elapsed;
+    _restartStaleTimer(remaining);
+    _setState(
+      ObstacleAlertState.fromReading(reading, isSimulatedSource: simulated),
+    );
+  }
+
+  void _transitionToInvalid() {
+    if (_disposed || !_state.isConnected) return;
+    _cancelStaleTimer();
+    _setState(
+      ObstacleAlertState.unknown(
+        reason: ObstacleUnknownReason.invalidReading,
+        isSimulatedSource: _telemetryPort.isSimulated,
+      ),
+    );
+  }
+
+  void _handleReadingExpired() {
+    if (_disposed || !_state.isConnected) return;
+    _staleTimer = null;
+    _setState(
+      ObstacleAlertState.unknown(
+        reason: ObstacleUnknownReason.staleReading,
+        isSimulatedSource: _telemetryPort.isSimulated,
+      ),
+    );
+  }
+
+  void _restartStaleTimer(Duration duration) {
+    _cancelStaleTimer();
+    _staleTimer = Timer(duration, _handleReadingExpired);
+  }
+
+  void _cancelStaleTimer() {
+    _staleTimer?.cancel();
+    _staleTimer = null;
+  }
+
+  void _setState(ObstacleAlertState nextState) {
+    final previous = _state;
+    _state = nextState;
+    notifyListeners();
+    _maybeSpeak(previous, nextState);
+  }
+
+  void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
+    if (voiceFeedback == null) return;
+
+    final isAlert =
+        next.status == ObstacleAlertStatus.danger ||
+        next.status == ObstacleAlertStatus.caution;
+    final becameDisconnected =
+        next.status == ObstacleAlertStatus.disconnected &&
+        previous.status != ObstacleAlertStatus.disconnected;
+    final lostFreshTelemetry =
+        next.status == ObstacleAlertStatus.unknown &&
+        (previous.status == ObstacleAlertStatus.clear ||
+            previous.status == ObstacleAlertStatus.caution ||
+            previous.status == ObstacleAlertStatus.danger);
+
+    if (!isAlert && !becameDisconnected && !lostFreshTelemetry) {
+      return;
+    }
+
+    final now = _clock();
+    if (isAlert &&
+        previous.status == next.status &&
+        _lastSpokenStatus == next.status &&
+        _lastSpokenAt != null &&
+        now.difference(_lastSpokenAt!) < alertRepeatCooldown) {
+      return;
+    }
+
+    _lastSpokenStatus = next.status;
+    _lastSpokenAt = now;
+    unawaited(_speakSafely(next.semanticAnnouncement));
+  }
+
+  Future<void> _speakSafely(String text) async {
+    final voice = voiceFeedback;
+    if (voice == null || _disposed) return;
+    try {
+      await voice.speak(text);
+    } catch (e) {
+      debugPrint('ObstacleAlertController voice feedback error: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _cancelStaleTimer();
+    unawaited(_connectionSub?.cancel());
+    unawaited(_readingSub?.cancel());
+    _connectionSub = null;
+    _readingSub = null;
+    super.dispose();
+  }
+}
