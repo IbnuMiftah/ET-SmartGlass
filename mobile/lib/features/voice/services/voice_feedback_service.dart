@@ -5,6 +5,13 @@ import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 
+class _PendingEntry {
+  final VoiceUtterance utterance;
+  final String? sourceKey;
+
+  const _PendingEntry({required this.utterance, this.sourceKey});
+}
+
 /// Centralized, offline-capable voice feedback queue implementing [VoiceFeedbackPort].
 ///
 /// Enforces single-utterance non-overlapping playback, strict priority
@@ -17,7 +24,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final int maxQueueLength;
 
   final DateTime Function() _clock;
-  final List<VoiceUtterance> _pending = <VoiceUtterance>[];
+  final List<_PendingEntry> _pending = <_PendingEntry>[];
 
   VoiceUtterance? _activeUtterance;
   int _generation = 0;
@@ -46,7 +53,9 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   /// Snapshot of waiting utterances ordered by priority then FIFO arrival.
   List<VoiceUtterance> get pendingUtterances =>
-      List<VoiceUtterance>.unmodifiable(_pending);
+      List<VoiceUtterance>.unmodifiable(
+        _pending.map((entry) => entry.utterance),
+      );
 
   /// Number of utterances currently waiting behind active playback.
   int get pendingCount => _pending.length;
@@ -66,14 +75,25 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   /// Queues trimmed [text] at [priority], preempting lower-priority active
   /// playback and dropping stale lower-priority queued items immediately.
+  ///
+  /// When a non-blank [sourceKey] is supplied, an existing pending item with
+  /// the same [sourceKey] and [priority] is replaced in-place so stale
+  /// distance or status readings do not replay after newer updates arrive.
   Future<void> enqueue(
     String text, {
     VoicePriority priority = VoicePriority.scene,
+    String? sourceKey,
   }) async {
     if (_disposed) return;
 
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+
+    final trimmedSourceKey = sourceKey?.trim();
+    final normalizedSourceKey =
+        trimmedSourceKey != null && trimmedSourceKey.isNotEmpty
+        ? trimmedSourceKey
+        : null;
 
     final utterance = VoiceUtterance(
       id: 'utt-${++_nextId}',
@@ -85,7 +105,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final active = _activeUtterance;
     final shouldPreempt = active != null && priority.outranks(active.priority);
 
-    _enqueuePrioritized(utterance);
+    _enqueuePrioritized(utterance, normalizedSourceKey);
 
     if (shouldPreempt) {
       _generation++;
@@ -134,27 +154,45 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     super.dispose();
   }
 
-  void _enqueuePrioritized(VoiceUtterance utterance) {
-    _pending.removeWhere((item) => utterance.priority.outranks(item.priority));
+  void _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
+    _pending.removeWhere(
+      (item) => utterance.priority.outranks(item.utterance.priority),
+    );
+
+    if (sourceKey != null) {
+      final existingIndex = _pending.indexWhere(
+        (item) =>
+            item.sourceKey == sourceKey &&
+            item.utterance.priority == utterance.priority,
+      );
+      if (existingIndex != -1) {
+        _pending[existingIndex] = _PendingEntry(
+          utterance: utterance,
+          sourceKey: sourceKey,
+        );
+        return;
+      }
+    }
 
     while (_pending.length >= maxQueueLength) {
-      final lowestPriority = _pending.last.priority;
+      final lowestPriority = _pending.last.utterance.priority;
       if (lowestPriority.outranks(utterance.priority)) {
         return;
       }
       final oldestLowestIndex = _pending.indexWhere(
-        (item) => item.priority == lowestPriority,
+        (item) => item.utterance.priority == lowestPriority,
       );
       _pending.removeAt(oldestLowestIndex);
     }
 
+    final entry = _PendingEntry(utterance: utterance, sourceKey: sourceKey);
     final insertIndex = _pending.indexWhere(
-      (item) => utterance.priority.outranks(item.priority),
+      (item) => utterance.priority.outranks(item.utterance.priority),
     );
     if (insertIndex == -1) {
-      _pending.add(utterance);
+      _pending.add(entry);
     } else {
-      _pending.insert(insertIndex, utterance);
+      _pending.insert(insertIndex, entry);
     }
   }
 
@@ -166,7 +204,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       return;
     }
 
-    final next = _pending.removeAt(0);
+    final next = _pending.removeAt(0).utterance;
     final gen = ++_generation;
     _activeUtterance = next;
     notifyListeners();

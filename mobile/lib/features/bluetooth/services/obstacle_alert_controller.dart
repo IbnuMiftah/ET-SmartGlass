@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
+import 'package:et_smartglass/features/voice/services/safety_voice_feedback_adapter.dart';
+import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
 
 /// Manages obstacle telemetry state transitions, staleness detection,
@@ -54,6 +56,34 @@ class ObstacleAlertController extends ChangeNotifier {
         debugPrint('ObstacleAlertController reading stream error: $error');
         _transitionToInvalid();
       },
+    );
+  }
+
+  /// Composes [ObstacleAlertController] with a shared [VoiceFeedbackService]
+  /// via [SafetyVoiceFeedbackAdapter].
+  ///
+  /// Safety transitions (`danger`, `caution`, `lostFreshTelemetry`, and
+  /// `disconnected`) are routed explicitly at `VoicePriority.safety` so they
+  /// preempt lower-priority speech, while `clear` remains silent and
+  /// [alertRepeatCooldown] is preserved. Does not take disposal ownership of
+  /// [voiceService].
+  factory ObstacleAlertController.withSharedVoice({
+    required ObstacleTelemetryPort telemetryPort,
+    required VoiceFeedbackService voiceService,
+    String safetySourceKey = SafetyVoiceFeedbackAdapter.defaultSourceKey,
+    Duration staleAfter = const Duration(seconds: 3),
+    Duration alertRepeatCooldown = const Duration(seconds: 4),
+    DateTime Function()? clock,
+  }) {
+    return ObstacleAlertController(
+      telemetryPort: telemetryPort,
+      voiceFeedback: SafetyVoiceFeedbackAdapter(
+        service: voiceService,
+        sourceKey: safetySourceKey,
+      ),
+      staleAfter: staleAfter,
+      alertRepeatCooldown: alertRepeatCooldown,
+      clock: clock,
     );
   }
 
@@ -161,25 +191,19 @@ class ObstacleAlertController extends ChangeNotifier {
     _maybeSpeak(previous, nextState);
   }
 
+  /// Safety speech policy: speaks `danger`, `caution`, `lostFreshTelemetry`
+  /// (fresh status degraded to `unknown` via expiry or malformed reading), and
+  /// `disconnected` transitions; keeps `clear` and initial `awaitingReading`
+  /// silent and enforces [alertRepeatCooldown] on repeated identical alerts.
   void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
     if (voiceFeedback == null) return;
+    if (!_shouldSpeakTransition(previous, next)) {
+      return;
+    }
 
     final isAlert =
         next.status == ObstacleAlertStatus.danger ||
         next.status == ObstacleAlertStatus.caution;
-    final becameDisconnected =
-        next.status == ObstacleAlertStatus.disconnected &&
-        previous.status != ObstacleAlertStatus.disconnected;
-    final lostFreshTelemetry =
-        next.status == ObstacleAlertStatus.unknown &&
-        (previous.status == ObstacleAlertStatus.clear ||
-            previous.status == ObstacleAlertStatus.caution ||
-            previous.status == ObstacleAlertStatus.danger);
-
-    if (!isAlert && !becameDisconnected && !lostFreshTelemetry) {
-      return;
-    }
-
     final now = _clock();
     if (isAlert &&
         previous.status == next.status &&
@@ -192,6 +216,24 @@ class ObstacleAlertController extends ChangeNotifier {
     _lastSpokenStatus = next.status;
     _lastSpokenAt = now;
     unawaited(_speakSafely(next.semanticAnnouncement));
+  }
+
+  bool _shouldSpeakTransition(
+    ObstacleAlertState previous,
+    ObstacleAlertState next,
+  ) {
+    final isAlert =
+        next.status == ObstacleAlertStatus.danger ||
+        next.status == ObstacleAlertStatus.caution;
+    final becameDisconnected =
+        next.status == ObstacleAlertStatus.disconnected &&
+        previous.status != ObstacleAlertStatus.disconnected;
+    final lostFreshTelemetry =
+        next.status == ObstacleAlertStatus.unknown &&
+        (previous.status == ObstacleAlertStatus.clear ||
+            previous.status == ObstacleAlertStatus.caution ||
+            previous.status == ObstacleAlertStatus.danger);
+    return isAlert || becameDisconnected || lostFreshTelemetry;
   }
 
   Future<void> _speakSafely(String text) async {
