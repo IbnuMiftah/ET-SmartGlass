@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
+import 'package:et_smartglass/core/services/tts_service.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
@@ -119,6 +120,8 @@ class _ReadScreenState extends State<ReadScreen> {
           _extractedText = response.extractedText;
           _loading = false;
         });
+        // Automatically speak the extracted text
+        await TtsService.instance.speak(response.extractedText);
       }
     } catch (e) {
       debugPrint('ReadScreen OCR error: $e');
@@ -192,6 +195,28 @@ class _ReadScreenState extends State<ReadScreen> {
               const SizedBox(height: 24),
               if (_extractedText != null)
                 ResultCard(text: _extractedText!, type: 'read'),
+              if (_extractedText != null) ...[
+                const SizedBox(height: 12),
+                Semantics(
+                  button: true,
+                  label: 'Speak the extracted text aloud',
+                  child: OutlinedButton.icon(
+                    onPressed: () => TtsService.instance.speak(_extractedText!),
+                    icon: const Icon(Icons.volume_up),
+                    label: const Text('Speak'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Semantics(
+                  button: true,
+                  label: 'Stop speaking',
+                  child: OutlinedButton.icon(
+                    onPressed: () => TtsService.instance.stop(),
+                    icon: const Icon(Icons.stop),
+                    label: const Text('Stop'),
+                  ),
+                ),
+              ],
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
+import 'package:et_smartglass/core/services/tts_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   final DatabaseService? databaseService;
@@ -64,6 +65,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _saveHistory.toString(),
     );
     widget.highContrastNotifier?.value = _highContrast;
+    // Apply TTS changes immediately and confirm with voice
+    await TtsService.instance.setSpeed(_ttsSpeed);
+    await TtsService.instance.setPitch(_ttsPitch);
+    await TtsService.instance.speak('Settings saved.');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Settings saved.')),

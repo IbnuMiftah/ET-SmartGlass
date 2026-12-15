@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
+import 'core/services/tts_service.dart';
 import 'core/theme/app_theme.dart';
 
 Future<void> main() async {
@@ -12,6 +13,13 @@ Future<void> main() async {
         await DatabaseService.instance.isHighContrastEnabled();
   } catch (e) {
     debugPrint('Startup preference load skipped: $e');
+  }
+
+  // Initialize TTS engine early so first speak() has no delay
+  try {
+    await TtsService.instance.init();
+  } catch (e) {
+    debugPrint('TTS init skipped: $e');
   }
 
   runApp(

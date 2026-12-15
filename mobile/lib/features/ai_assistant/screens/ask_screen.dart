@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
+import 'package:et_smartglass/core/services/tts_service.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
 import 'package:et_smartglass/widgets/result_card.dart';
@@ -155,6 +156,8 @@ class _AskScreenState extends State<AskScreen> {
           const Duration(seconds: AppConstants.duplicateCooldownSeconds),
         );
       });
+      // Automatically speak the answer
+      await TtsService.instance.speak(answer);
     } else {
       final retrySeconds = result.retryAfterSeconds;
       setState(() {
@@ -261,6 +264,18 @@ class _AskScreenState extends State<AskScreen> {
               ],
               const SizedBox(height: 24),
               if (_result != null) ResultCard(text: _result!, type: 'ask'),
+              if (_result != null) ...[
+                const SizedBox(height: 12),
+                Semantics(
+                  button: true,
+                  label: 'Speak the answer aloud',
+                  child: OutlinedButton.icon(
+                    onPressed: () => TtsService.instance.speak(_result!),
+                    icon: const Icon(Icons.volume_up),
+                    label: const Text('Speak'),
+                  ),
+                ),
+              ],
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),
