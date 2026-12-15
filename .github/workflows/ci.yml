@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Test CI helpers
+        run: node --test .github/scripts/ci-helpers.test.mjs
+     
       - name: Classify changed paths
         id: filter
         env:
