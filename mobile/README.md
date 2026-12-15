@@ -18,7 +18,7 @@ Android mobile application for **ET-SmartGlass** — an affordable AI-assisted s
 
 ## Prerequisites
 
-- **Flutter SDK**: `3.44.7` (or compatible matching `Dart SDK ^3.12.0`), installed at `~/programfiles/flutter`
+- **Flutter SDK**: `3.50.3` (or compatible matching `Dart SDK ^3.12.0`), installed at `~/programfiles/flutter`
 - **Android SDK** (for building/running on Android emulator or physical device)
 - **FastAPI Backend**: Running from `backend/` (defaults to port `8000`)
 

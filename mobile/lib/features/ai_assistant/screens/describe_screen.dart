@@ -1,11 +1,10 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
-import 'package:et_smartglass/core/services/tts_service.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
@@ -50,8 +49,8 @@ class _DescribeScreenState extends State<DescribeScreen> {
     final File? file = picker != null
         ? await picker(source)
         : (source == ImageSource.camera
-            ? await ImageUtils.pickFromCamera()
-            : await ImageUtils.pickFromGallery());
+              ? await ImageUtils.pickFromCamera()
+              : await ImageUtils.pickFromGallery());
 
     if (!mounted || file == null) return;
 
@@ -105,10 +104,7 @@ class _DescribeScreenState extends State<DescribeScreen> {
 
     if (result.isSuccess) {
       final description = result.data!.description;
-      await _db.insertHistoryIfEnabled(
-        type: 'describe',
-        result: description,
-      );
+      await _db.insertHistoryIfEnabled(type: 'describe', result: description);
       if (!mounted) return;
       setState(() {
         _result = description;
@@ -118,8 +114,6 @@ class _DescribeScreenState extends State<DescribeScreen> {
           const Duration(seconds: AppConstants.duplicateCooldownSeconds),
         );
       });
-      // Automatically speak the description
-      await TtsService.instance.speak(description);
     } else {
       final retrySeconds = result.retryAfterSeconds;
       setState(() {
@@ -177,7 +171,9 @@ class _DescribeScreenState extends State<DescribeScreen> {
                           if (source != null) await _pickImage(source);
                         },
                   icon: const Icon(Icons.add_a_photo),
-                  label: Text(imageFile == null ? 'Select Image' : 'Change Image'),
+                  label: Text(
+                    imageFile == null ? 'Select Image' : 'Change Image',
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -205,7 +201,9 @@ class _DescribeScreenState extends State<DescribeScreen> {
                 button: true,
                 label: 'Describe the selected image',
                 child: ElevatedButton.icon(
-                  onPressed: (imageFile != null && !_loading) ? _describe : null,
+                  onPressed: (imageFile != null && !_loading)
+                      ? _describe
+                      : null,
                   icon: _loading
                       ? const SizedBox(
                           width: 20,
@@ -225,18 +223,6 @@ class _DescribeScreenState extends State<DescribeScreen> {
               ],
               const SizedBox(height: 24),
               if (_result != null) ResultCard(text: _result!, type: 'describe'),
-              if (_result != null) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  button: true,
-                  label: 'Speak the description aloud',
-                  child: OutlinedButton.icon(
-                    onPressed: () => TtsService.instance.speak(_result!),
-                    icon: const Icon(Icons.volume_up),
-                    label: const Text('Speak'),
-                  ),
-                ),
-              ],
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),

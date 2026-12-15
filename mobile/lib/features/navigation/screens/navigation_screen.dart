@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Navigation screen — GPS routing owned by Abdurahman Mifta.
 /// This screen shell is owned by Kalkidan for UI layout and integration.

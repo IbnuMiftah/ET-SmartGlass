@@ -1,0 +1,13 @@
+{
+  "kind": "references",
+  "sourceDigest": "924b7374f38d977673424183194473834acf5a7be3ead782d89096f48c137db8",
+  "source": "https://github.com/cursor/plugins",
+  "revision": "67f6abcbeaa4b549c30f7fd7074424b3f747dcab",
+  "version": "0.15.51",
+  "trees": {
+    "cursor": "pstack",
+    "claude": "harness/pstack/claude-code"
+  },
+  "files": 311,
+  "sha256": "2e0af42ba483fe32b086d4fedc03b2612964ede8716d3272a83689d02a119ba4"
+}

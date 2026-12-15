@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Camera screen — owned by Kalkidan (UI/capture triggers).
 /// Camera-device Wi-Fi retrieval service is owned by Abdurahman Mifta.

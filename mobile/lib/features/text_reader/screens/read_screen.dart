@@ -1,9 +1,8 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
-import 'package:et_smartglass/core/services/tts_service.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
@@ -52,8 +51,8 @@ class _ReadScreenState extends State<ReadScreen> {
     final File? file = picker != null
         ? await picker(source)
         : (source == ImageSource.camera
-            ? await ImageUtils.pickFromCamera()
-            : await ImageUtils.pickFromGallery());
+              ? await ImageUtils.pickFromCamera()
+              : await ImageUtils.pickFromGallery());
 
     if (!mounted || file == null) return;
 
@@ -120,8 +119,6 @@ class _ReadScreenState extends State<ReadScreen> {
           _extractedText = response.extractedText;
           _loading = false;
         });
-        // Automatically speak the extracted text
-        await TtsService.instance.speak(response.extractedText);
       }
     } catch (e) {
       debugPrint('ReadScreen OCR error: $e');
@@ -173,7 +170,9 @@ class _ReadScreenState extends State<ReadScreen> {
                           if (source != null) await _pickImage(source);
                         },
                   icon: const Icon(Icons.add_a_photo),
-                  label: Text(imageFile == null ? 'Select Image' : 'Change Image'),
+                  label: Text(
+                    imageFile == null ? 'Select Image' : 'Change Image',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -181,7 +180,9 @@ class _ReadScreenState extends State<ReadScreen> {
                 button: true,
                 label: 'Extract and read text from the image',
                 child: ElevatedButton.icon(
-                  onPressed: (imageFile != null && !_loading) ? _recognizeText : null,
+                  onPressed: (imageFile != null && !_loading)
+                      ? _recognizeText
+                      : null,
                   icon: _loading
                       ? const SizedBox(
                           width: 20,
@@ -195,28 +196,6 @@ class _ReadScreenState extends State<ReadScreen> {
               const SizedBox(height: 24),
               if (_extractedText != null)
                 ResultCard(text: _extractedText!, type: 'read'),
-              if (_extractedText != null) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  button: true,
-                  label: 'Speak the extracted text aloud',
-                  child: OutlinedButton.icon(
-                    onPressed: () => TtsService.instance.speak(_extractedText!),
-                    icon: const Icon(Icons.volume_up),
-                    label: const Text('Speak'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Semantics(
-                  button: true,
-                  label: 'Stop speaking',
-                  child: OutlinedButton.icon(
-                    onPressed: () => TtsService.instance.stop(),
-                    icon: const Icon(Icons.stop),
-                    label: const Text('Stop'),
-                  ),
-                ),
-              ],
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),
