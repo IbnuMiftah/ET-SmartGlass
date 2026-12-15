@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
 
 /// Accessible banner displaying the current obstacle alert state and
