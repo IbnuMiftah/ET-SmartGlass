@@ -1,0 +1,43 @@
+{
+  "selection": {
+    "stacks": [
+      "flutter"
+    ],
+    "harnesses": [
+      "antigravity"
+    ],
+    "web": false,
+    "flutterDir": "mobile",
+    "flutterVersion": "3.50.3",
+    "runner": false
+  },
+  "blocks": [],
+  "hashes": {
+    "scripts/verify-rails-integrity": "297d8d595cc4f6301864a3ea00907beee5320dffa464b062c38283c473a2e472",
+    ".crispy/gate.cjs": "24d32d1f4c24ad681286d6d66a63a51120b81358cd4e544a4339733599d72ee5",
+    ".crispy/selection.json": "4885229caae6c4c2d7e2666e80a0363c97a4ac55c21fe864c72163e5fdb768bc",
+    ".github/workflows/crispy.yml": "ae24bb5875def6a5e10f7416e9568081838af60e9dd254f5fa6189f3c7a04faf",
+    ".crispy/hooks/pre-commit": "35de1b1bafb76ba9fdccaa1415e1bd96823d83b9bc72f2cac332eb45e848ab37",
+    "Makefile": "fd2d34117f534b12e366bc51b77f17209a7a8ef2d08e7c64a71ff1e6501f3f8b",
+    ".crispy/dart-package.cjs": "51edaa877cdcb69154d71f66e1126a13126798ca0c57a62324e07aff264035e6",
+    ".crispy/stack/library.gz64": "e8c3c0fb98b61957eb600f30be8092a0d35a94d44575b9cf6192b3cb3f661472",
+    ".crispy/stack/upstream.json": "93d304e5a0d3a564e66a17140caf30d578e483e6efc8678ba236962d13d44c1b",
+    ".crispy/stack/LICENSE.pstack": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
+    ".crispy/stack.cjs": "2af9d9799f021c37177468d3b6c85999a7e467129e066398ec382047c2a44d98",
+    ".crispy/stack/library.cjs": "d1b874459e48e83afdcf2a158d95e6121758302f76d88875b049255a6e10d483",
+    ".crispy/stack/routes.cjs": "4abe05282344ad4f91b26dc92226d7eddd41911c3307b4d6eb956c41afaee3a5",
+    ".crispy/playbooks/bugfix-proof.md": "6c78cf8875686b12e8cdd99e83c10d8916dbfcf59df7275529196d0a5127d845",
+    ".crispy/playbooks/code-review-evidence.md": "c5cd989b3275ef24eee32603ef44d0a9bcfc454b542c34b3f54d5b2b8cac62ac",
+    ".crispy/playbooks/feature-slice.md": "a0fb4831b29ddd7305fd7e83d10fc9ea90d884b07bb0ed12b98376a4d92c8a08",
+    ".crispy/playbooks/handoff-verbatim.md": "0605103d26ba242f3360613e1c2b1f79a1700c52d9c63d8f0516e52cee397112",
+    ".crispy/playbooks/no-prose-audit.md": "7f2b518eeec91b8ba33f1d81e7e78a985b4184bf0f4fe6b17656547009a7cc2b",
+    ".crispy/flutter/check.cjs": "f5da44c8f5181e8203ecc404344e458ee0f5073a4c07e2b4a844c04eb2549375",
+    "EXECUTE.md": "0300d039bb5d4b7899a787fcbb8ec668e17425fa2bb38d208a1be2cb5d91b550",
+    ".agent/skills/crispy/SKILL.md": "036090308fdc01c6b8ec584c791cc71c711f823c694f07b5d37b46c0b66c7950",
+    ".agent/skills/bugfix-proof/SKILL.md": "e93f513697e1aa62e0923005496fac180140872f41768fe783b6503b09d42cd7",
+    ".agent/skills/code-review-evidence/SKILL.md": "9e69b5de66c5eba1d0ee7312856eb485ba6e439f7919297856a2201883f4e581",
+    ".agent/skills/feature-slice/SKILL.md": "bce09b35e0c9aa6c501e4df795d75286f5a63647f080a81ed1382c254b357469",
+    ".agent/skills/handoff-verbatim/SKILL.md": "e3f1a2bb9ea22729acb75b0a57fd85d45b271de5121b4a1ae2e208af1104920a",
+    ".agent/skills/no-prose-audit/SKILL.md": "2f832b1d19904eb126f7a464f0e5e633c5f4c32edbb071187960452a111e8fa0"
+  }
+}
