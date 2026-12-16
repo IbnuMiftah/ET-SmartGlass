@@ -101,7 +101,7 @@ class ObstacleAlertState {
   }
 
   /// Human-readable status text for screen display.
-  /// Never reports the path as clear unless [status] is [ObstacleAlertStatus.clear].
+  /// Reports the observed sensor status within its detection range.
   String get summaryMessage {
     final distanceText = _formattedDistance();
     switch (status) {
@@ -119,8 +119,8 @@ class ObstacleAlertState {
         };
       case ObstacleAlertStatus.clear:
         return distanceText != null
-            ? 'Path clear ahead ($distanceText).'
-            : 'Path clear ahead.';
+            ? 'Sensor reading $distanceText.'
+            : 'The sensor reports no proximity warning.';
       case ObstacleAlertStatus.caution:
         return distanceText != null
             ? 'Caution: obstacle detected $distanceText ahead.'
@@ -133,9 +133,18 @@ class ObstacleAlertState {
   }
 
   /// Concise announcement for TalkBack live regions and [VoiceFeedbackPort].
-  String get semanticAnnouncement => isSimulatedSource
-      ? '$summaryMessage Simulated telemetry.'
-      : summaryMessage;
+  String get semanticAnnouncement {
+    if (status == ObstacleAlertStatus.clear) {
+      final prefix = isSimulatedSource ? 'Simulated telemetry. ' : '';
+      final distanceText = _formattedDistance();
+      return distanceText == null
+          ? '${prefix}No proximity warning.'
+          : '${prefix}No proximity warning. Sensor reading $distanceText.';
+    }
+    return isSimulatedSource
+        ? '$summaryMessage Simulated telemetry.'
+        : summaryMessage;
+  }
 
   String? _formattedDistance() {
     final distance = latestValidReading?.distanceMeters;

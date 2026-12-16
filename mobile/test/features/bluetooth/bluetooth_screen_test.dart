@@ -27,7 +27,16 @@ void main() {
         find.text('Simulated telemetry (hardware unverified)'),
         findsOneWidget,
       );
+      expect(
+        find.textContaining('The design calls for local alerts on the ESP32'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Clear'), findsNothing);
+      expect(find.text('No proximity warning'), findsNothing);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Glasses disconnected. Obstacle telemetry unavailable. Simulated telemetry.',
+      );
     },
   );
 
@@ -70,6 +79,10 @@ void main() {
         (widget) => widget is Semantics && widget.properties.liveRegion == true,
       );
       expect(liveRegionFinder, findsOneWidget);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Connected, waiting for sensor reading. Path status unknown. Simulated telemetry.',
+      );
 
       source.emitReading(
         ObstacleReading(
@@ -120,8 +133,53 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      expect(find.text('Clear Ahead'), findsOneWidget);
-      expect(find.text('Path clear ahead (3.0 m).'), findsOneWidget);
+      final warningHeading = find.text('No proximity warning');
+      final simulationBadge = find.text(
+        'Simulated telemetry (hardware unverified)',
+      );
+      expect(warningHeading, findsOneWidget);
+      expect(
+        tester.getTopLeft(simulationBadge).dy,
+        lessThan(tester.getTopLeft(warningHeading).dy),
+      );
+      expect(find.text('Sensor reading 3.0 m.'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Simulated telemetry. No proximity warning. Sensor reading 3.0 m.',
+      );
+
+      source.emitReading(
+        ObstacleReading(
+          distanceMeters: null,
+          level: ObstacleWarningLevel.clear,
+          receivedAt: now,
+          isSimulated: true,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(warningHeading, findsOneWidget);
+      expect(
+        find.text('The sensor reports no proximity warning.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('3.0 m'), findsNothing);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Simulated telemetry. No proximity warning.',
+      );
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Reading Expired (Unknown)'), findsOneWidget);
+      expect(
+        find.text('Sensor reading expired. Path status unknown.'),
+        findsOneWidget,
+      );
+      expect(warningHeading, findsNothing);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Sensor reading expired. Path status unknown. Simulated telemetry.',
+      );
 
       source.emitInvalidReading(receivedAt: now);
       await tester.pump();
@@ -130,6 +188,11 @@ void main() {
       expect(
         find.text('Invalid sensor reading received. Path status unknown.'),
         findsOneWidget,
+      );
+      expect(warningHeading, findsNothing);
+      expect(
+        tester.getSemantics(find.byType(ObstacleAlertBanner)).label,
+        'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
       );
 
       source.emitConnection(false);

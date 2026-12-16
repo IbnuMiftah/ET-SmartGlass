@@ -92,8 +92,8 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Text(
-                        'On-glasses hardware alerts operate locally on the '
-                        'ESP32 controller without phone or internet access. '
+                        'The design calls for local alerts on the ESP32 '
+                        'controller without phone or internet access. '
                         'BLE GATT telemetry integration is pending finalized '
                         'hardware specifications.',
                         style: theme.textTheme.bodyMedium?.copyWith(

@@ -115,7 +115,7 @@ void main() {
 
       expect(controller.state.status, ObstacleAlertStatus.clear);
       expect(controller.state.latestValidReading?.distanceMeters, 3.0);
-      expect(controller.state.summaryMessage, 'Path clear ahead (3.0 m).');
+      expect(controller.state.summaryMessage, 'Sensor reading 3.0 m.');
     },
   );
 
