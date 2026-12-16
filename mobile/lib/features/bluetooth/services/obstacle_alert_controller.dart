@@ -136,6 +136,8 @@ class ObstacleAlertController extends ChangeNotifier {
     final simulated = _telemetryPort.isSimulated || reading.isSimulated;
     final age = now.difference(reading.receivedAt);
 
+    // 1. Future-timestamp guard: never create `clear`, never replace an active
+    // valid alert, never advance `_latestAcceptedReceivedAt`, and never extend timers.
     if (age.isNegative) {
       if (_latestAcceptedReceivedAt == null ||
           (!reading.isValid && _state.latestValidReading == null)) {
@@ -147,25 +149,24 @@ class ObstacleAlertController extends ChangeNotifier {
       return;
     }
 
-    // Check expiry before prior-session/watermark checks so already-expired
-    // packets relative to `clock()` (age >= staleAfter) still degrade cleanly.
-    if (reading.isValid && age >= staleAfter) {
-      _setUnknownState(
-        ObstacleUnknownReason.staleReading,
-        isSimulatedSource: simulated,
-      );
-      return;
-    }
-
+    // 2. Prior-session guard: discard telemetry stamped before current connect.
     if (_connectedAt != null && reading.receivedAt.isBefore(_connectedAt!)) {
       return;
     }
 
+    // 3. Strictly-older guard: discard packets strictly older than the latest
+    // accepted receipt in this session (equal timestamps remain allowed).
     if (_latestAcceptedReceivedAt != null &&
         reading.receivedAt.isBefore(_latestAcceptedReceivedAt!)) {
       return;
     }
 
+    // Advance accepted receipt watermark for every eligible in-session non-future
+    // reading (invalid, expired, or fresh valid) so older delayed clear packets
+    // cannot undo a newer invalid/stale state.
+    _latestAcceptedReceivedAt = reading.receivedAt;
+
+    // 4. Invalid payload guard.
     if (!reading.isValid) {
       _setUnknownState(
         ObstacleUnknownReason.invalidReading,
@@ -174,7 +175,16 @@ class ObstacleAlertController extends ChangeNotifier {
       return;
     }
 
-    _latestAcceptedReceivedAt = reading.receivedAt;
+    // 5. Eligible packet expiry (`age >= staleAfter`).
+    if (age >= staleAfter) {
+      _setUnknownState(
+        ObstacleUnknownReason.staleReading,
+        isSimulatedSource: simulated,
+      );
+      return;
+    }
+
+    // 6. Eligible fresh valid reading.
     final remaining = staleAfter - age;
     _restartStaleTimer(remaining);
     _setState(
