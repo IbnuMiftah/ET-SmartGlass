@@ -8,12 +8,20 @@ import 'package:et_smartglass/features/voice/services/voice_feedback_service.dar
 
 class _ControlledStopEngine extends FakeSpeechEngine {
   final _stops = <Completer<void>>[];
+  int _synchronousFailures = 0;
+  Object? synchronousStopError;
 
   @override
-  int get stopCount => _stops.length;
+  int get stopCount => _stops.length + _synchronousFailures;
 
   @override
   Future<void> stop() {
+    final error = synchronousStopError;
+    if (error != null) {
+      synchronousStopError = null;
+      _synchronousFailures++;
+      throw error;
+    }
     final stop = Completer<void>();
     _stops.add(stop);
     return stop.future;
@@ -22,6 +30,10 @@ class _ControlledStopEngine extends FakeSpeechEngine {
   Future<void> completeStop(int index) async {
     await super.stop();
     _stops[index].complete();
+  }
+
+  void failStop(int index, Object error) {
+    _stops[index].completeError(error);
   }
 }
 
@@ -235,6 +247,93 @@ void main() {
         expect(engine.attemptedTexts, ['A']);
         expect(service.pendingCount, 0);
         expect(service.activeUtterance, isNull);
+      },
+    );
+
+    for (final synchronous in [false, true]) {
+      test(
+        'keeps a warning queued after stop fails (synchronous: $synchronous)',
+        () async {
+          final engine = _ControlledStopEngine();
+          final service = VoiceFeedbackService(engine: engine);
+          addTearDown(service.dispose);
+          final failure = StateError('playback continues');
+          Object? observedError;
+          service.addListener(() => observedError = service.lastError);
+          await service.speak('Scene');
+          if (synchronous) engine.synchronousStopError = failure;
+
+          final preemption = service.enqueue(
+            'Warning',
+            priority: VoicePriority.safety,
+          );
+          if (!synchronous) engine.failStop(0, failure);
+          await preemption;
+
+          expect(observedError, same(failure));
+          expect(engine.activeText, 'Scene');
+          expect(service.activeUtterance?.text, 'Scene');
+          expect(service.pendingUtterances.single.text, 'Warning');
+          expect(engine.attemptedTexts, ['Scene']);
+
+          engine.completeCall(0);
+          await pumpEventQueue();
+          expect(engine.attemptedTexts, ['Scene', 'Warning']);
+          expect(service.activeUtterance?.text, 'Warning');
+        },
+      );
+    }
+
+    test(
+      'a higher-priority request retries an unsuccessful explicit stop',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        await service.speak('Scene');
+
+        final stop = service.stop();
+        engine.failStop(0, StateError('playback continues'));
+        await stop;
+        await service.speak('Other scene');
+        expect(engine.attemptedTexts, ['Scene']);
+
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        expect(engine.stopCount, 2);
+        expect(engine.attemptedTexts, ['Scene']);
+        await engine.completeStop(1);
+        await preemption;
+        expect(engine.attemptedTexts, ['Scene', 'Warning']);
+
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.activeUtterance?.text, 'Warning');
+      },
+    );
+
+    test(
+      'disposing after a failed interruption drops the pending warning',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        await service.speak('Scene');
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        engine.failStop(0, StateError('playback continues'));
+        await preemption;
+
+        service.dispose();
+        engine.failStop(1, StateError('playback still continues'));
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.pendingCount, 0);
+        expect(service.isSpeaking, isFalse);
+        expect(engine.attemptedTexts, ['Scene']);
       },
     );
 
