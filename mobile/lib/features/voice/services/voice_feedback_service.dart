@@ -89,11 +89,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final trimmedSourceKey = sourceKey?.trim();
-    final normalizedSourceKey =
-        trimmedSourceKey != null && trimmedSourceKey.isNotEmpty
-        ? trimmedSourceKey
-        : null;
+    final normalizedSourceKey = _normalizeSourceKey(sourceKey);
 
     final utterance = VoiceUtterance(
       id: 'utt-${++_nextId}',
@@ -154,6 +150,74 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     super.dispose();
   }
 
+  /// Cancels queued utterances matching [sourceKey] (and [priority], when
+  /// provided) without interrupting active playback or unrelated queued items.
+  bool cancelPendingBySource(String sourceKey, {VoicePriority? priority}) {
+    if (_disposed) return false;
+    final normalizedKey = _normalizeSourceKey(sourceKey);
+    if (normalizedKey == null) return false;
+
+    final initialLength = _pending.length;
+    _pending.removeWhere(
+      (item) => _matchesSource(item, normalizedKey, priority),
+    );
+    if (_pending.length == initialLength) {
+      return false;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Refreshes the first pending utterance matching [sourceKey] (and
+  /// [priority], when provided) in-place with trimmed [text], keeping FIFO order.
+  bool updatePendingBySource(
+    String sourceKey,
+    String text, {
+    VoicePriority? priority,
+  }) {
+    if (_disposed) return false;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    final normalizedKey = _normalizeSourceKey(sourceKey);
+    if (normalizedKey == null) return false;
+
+    final index = _pending.indexWhere(
+      (item) => _matchesSource(item, normalizedKey, priority),
+    );
+    if (index == -1) return false;
+
+    final existing = _pending[index];
+    if (existing.utterance.text == trimmed) {
+      return true;
+    }
+
+    _pending[index] = _PendingEntry(
+      utterance: VoiceUtterance(
+        id: 'utt-${++_nextId}',
+        text: trimmed,
+        priority: existing.utterance.priority,
+        enqueuedAt: _clock(),
+      ),
+      sourceKey: existing.sourceKey,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  String? _normalizeSourceKey(String? sourceKey) {
+    final trimmed = sourceKey?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  bool _matchesSource(
+    _PendingEntry entry,
+    String normalizedSourceKey,
+    VoicePriority? priority,
+  ) =>
+      entry.sourceKey == normalizedSourceKey &&
+      (priority == null || entry.utterance.priority == priority);
+
   void _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
     _pending.removeWhere(
       (item) => utterance.priority.outranks(item.utterance.priority),
@@ -161,9 +225,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
     if (sourceKey != null) {
       final existingIndex = _pending.indexWhere(
-        (item) =>
-            item.sourceKey == sourceKey &&
-            item.utterance.priority == utterance.priority,
+        (item) => _matchesSource(item, sourceKey, utterance.priority),
       );
       if (existingIndex != -1) {
         _pending[existingIndex] = _PendingEntry(

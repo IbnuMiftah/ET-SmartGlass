@@ -196,8 +196,10 @@ class ObstacleAlertController extends ChangeNotifier {
   /// `disconnected` transitions; keeps `clear` and initial `awaitingReading`
   /// silent and enforces [alertRepeatCooldown] on repeated identical alerts.
   void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
-    if (voiceFeedback == null) return;
+    final voice = voiceFeedback;
+    if (voice == null) return;
     if (!_shouldSpeakTransition(previous, next)) {
+      _clearPendingSafetyVoice();
       return;
     }
 
@@ -210,12 +212,22 @@ class ObstacleAlertController extends ChangeNotifier {
         _lastSpokenStatus == next.status &&
         _lastSpokenAt != null &&
         now.difference(_lastSpokenAt!) < alertRepeatCooldown) {
+      if (voice is SafetyVoiceFeedbackAdapter) {
+        voice.refreshPending(next.semanticAnnouncement);
+      }
       return;
     }
 
     _lastSpokenStatus = next.status;
     _lastSpokenAt = now;
     unawaited(_speakSafely(next.semanticAnnouncement));
+  }
+
+  void _clearPendingSafetyVoice() {
+    final voice = voiceFeedback;
+    if (voice is SafetyVoiceFeedbackAdapter) {
+      voice.clearPending();
+    }
   }
 
   bool _shouldSpeakTransition(
@@ -255,6 +267,7 @@ class ObstacleAlertController extends ChangeNotifier {
     unawaited(_readingSub?.cancel());
     _connectionSub = null;
     _readingSub = null;
+    _clearPendingSafetyVoice();
     super.dispose();
   }
 }

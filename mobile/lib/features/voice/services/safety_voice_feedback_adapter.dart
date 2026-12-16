@@ -44,6 +44,19 @@ class SafetyVoiceFeedbackAdapter implements VoiceFeedbackPort {
     sourceKey: sourceKey,
   );
 
+  /// Cancels any queued obstacle safety utterance for [sourceKey] without
+  /// interrupting active playback or unrelated queued items.
+  bool clearPending() =>
+      _service.cancelPendingBySource(sourceKey, priority: VoicePriority.safety);
+
+  /// Refreshes an already-queued safety utterance for [sourceKey] in-place,
+  /// preserving FIFO order without bypassing cooldown or adding duplicates.
+  bool refreshPending(String text) => _service.updatePendingBySource(
+    sourceKey,
+    text,
+    priority: VoicePriority.safety,
+  );
+
   @override
   Future<void> stop() => _service.stop();
 }

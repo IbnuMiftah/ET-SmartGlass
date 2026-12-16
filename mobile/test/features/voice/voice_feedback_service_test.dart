@@ -372,5 +372,154 @@ void main() {
         expect(engine.spokenTexts, ['Active', 'Active 2']);
       },
     );
+
+    test(
+      'cancelPendingBySource enforces source, priority, notification, and dispose guards',
+      () async {
+        final engine = FakeSpeechEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        var notifications = 0;
+        service.addListener(() => notifications++);
+
+        await service.enqueue(
+          'Active hold',
+          priority: VoicePriority.safety,
+          sourceKey: 'active_source',
+        );
+        await service.enqueue(
+          'First safety',
+          priority: VoicePriority.safety,
+          sourceKey: 'first_safety',
+        );
+        await service.enqueue(
+          'Obstacle alert',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle_alert',
+        );
+        await service.enqueue(
+          'Other safety',
+          priority: VoicePriority.safety,
+          sourceKey: 'other_safety',
+        );
+        final baselineNotifications = notifications;
+
+        expect(service.cancelPendingBySource('   '), isFalse);
+        expect(service.cancelPendingBySource('missing'), isFalse);
+        expect(
+          service.cancelPendingBySource(
+            'obstacle_alert',
+            priority: VoicePriority.navigation,
+          ),
+          isFalse,
+        );
+        expect(notifications, baselineNotifications);
+
+        expect(
+          service.cancelPendingBySource(
+            '  obstacle_alert  ',
+            priority: VoicePriority.safety,
+          ),
+          isTrue,
+        );
+        expect(notifications, baselineNotifications + 1);
+        expect(service.activeUtterance?.text, 'Active hold');
+        expect(service.pendingUtterances.map((u) => u.text).toList(), [
+          'First safety',
+          'Other safety',
+        ]);
+
+        // Unrelated active item stays uninterrupted; repeating cancel returns false.
+        expect(service.cancelPendingBySource('active_source'), isFalse);
+        expect(engine.stopCount, 0);
+
+        service.dispose();
+        expect(service.cancelPendingBySource('other_safety'), isFalse);
+      },
+    );
+
+    test(
+      'updatePendingBySource updates matching pending item in-place without redundant notifications',
+      () async {
+        final engine = FakeSpeechEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        var notifications = 0;
+        service.addListener(() => notifications++);
+
+        await service.enqueue(
+          'Active safety',
+          priority: VoicePriority.safety,
+          sourceKey: 'active_source',
+        );
+        await service.enqueue(
+          'Leading other',
+          priority: VoicePriority.safety,
+          sourceKey: 'other_a',
+        );
+        await service.enqueue(
+          'Obstacle 0.8 m',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle_alert',
+        );
+        await service.enqueue(
+          'Trailing other',
+          priority: VoicePriority.safety,
+          sourceKey: 'other_b',
+        );
+        final baselineNotifications = notifications;
+
+        expect(service.updatePendingBySource('   ', 'New text'), isFalse);
+        expect(service.updatePendingBySource('obstacle_alert', '   '), isFalse);
+        expect(service.updatePendingBySource('missing', 'New text'), isFalse);
+        expect(
+          service.updatePendingBySource(
+            'obstacle_alert',
+            'Wrong priority',
+            priority: VoicePriority.navigation,
+          ),
+          isFalse,
+        );
+        expect(notifications, baselineNotifications);
+
+        // No-op update with identical trimmed text skips spurious notifyListeners.
+        expect(
+          service.updatePendingBySource(
+            'obstacle_alert',
+            '  Obstacle 0.8 m  ',
+            priority: VoicePriority.safety,
+          ),
+          isTrue,
+        );
+        expect(notifications, baselineNotifications);
+
+        // Changed text updates in-place preserving FIFO position cleanly.
+        expect(
+          service.updatePendingBySource(
+            '  obstacle_alert  ',
+            '  Obstacle 0.3 m  ',
+            priority: VoicePriority.safety,
+          ),
+          isTrue,
+        );
+        expect(notifications, baselineNotifications + 1);
+        expect(service.pendingUtterances.map((u) => u.text).toList(), [
+          'Leading other',
+          'Obstacle 0.3 m',
+          'Trailing other',
+        ]);
+
+        // Unmatched active source is not queued or altered.
+        expect(
+          service.updatePendingBySource('active_source', 'Should not enqueue'),
+          isFalse,
+        );
+        expect(service.pendingCount, 3);
+
+        service.dispose();
+        expect(
+          service.updatePendingBySource('other_a', 'After dispose'),
+          isFalse,
+        );
+      },
+    );
   });
 }
