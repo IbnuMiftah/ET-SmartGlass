@@ -28,9 +28,8 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   VoiceUtterance? _activeUtterance;
   int _generation = 0;
-  int _preemptToken = 0;
   int _nextId = 0;
-  bool _stoppingForPreemption = false;
+  Future<void>? _stopInProgress;
   bool _disposed = false;
   Object? _lastError;
 
@@ -106,15 +105,9 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     if (shouldPreempt) {
       _generation++;
       _activeUtterance = null;
-      _stoppingForPreemption = true;
-      final token = ++_preemptToken;
+      final stop = _beginStop();
       notifyListeners();
-
-      await _stopEngineSafely();
-      if (_disposed || token != _preemptToken) return;
-
-      _stoppingForPreemption = false;
-      _pump();
+      await stop;
       return;
     }
 
@@ -128,13 +121,12 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final changed = _activeUtterance != null || _pending.isNotEmpty;
     _pending.clear();
     _generation++;
-    _preemptToken++;
-    _stoppingForPreemption = false;
     _activeUtterance = null;
+    final stop = _beginStop();
     if (changed) {
       notifyListeners();
     }
-    await _stopEngineSafely();
+    await stop;
   }
 
   @override
@@ -143,10 +135,8 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     _disposed = true;
     _pending.clear();
     _generation++;
-    _preemptToken++;
-    _stoppingForPreemption = false;
     _activeUtterance = null;
-    unawaited(_stopEngineSafely());
+    unawaited(_beginStop());
     super.dispose();
   }
 
@@ -260,7 +250,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   void _pump() {
     if (_disposed ||
-        _stoppingForPreemption ||
+        _stopInProgress != null ||
         _activeUtterance != null ||
         _pending.isEmpty) {
       return;
@@ -270,7 +260,9 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final gen = ++_generation;
     _activeUtterance = next;
     notifyListeners();
-    unawaited(_runUtterance(next, gen));
+    if (!_disposed && gen == _generation && identical(_activeUtterance, next)) {
+      unawaited(_runUtterance(next, gen));
+    }
   }
 
   Future<void> _runUtterance(VoiceUtterance utterance, int gen) async {
@@ -288,12 +280,26 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     }
   }
 
-  Future<void> _stopEngineSafely() async {
+  Future<void> _beginStop() {
+    final inProgress = _stopInProgress;
+    if (inProgress != null) return inProgress;
+
+    final completion = Completer<void>();
+    _stopInProgress = completion.future;
+    unawaited(_runStop(completion));
+    return completion.future;
+  }
+
+  Future<void> _runStop(Completer<void> completion) async {
     try {
-      await _engine.stop();
+      await Future<void>.sync(_engine.stop);
     } catch (error) {
       _lastError = error;
       debugPrint('VoiceFeedbackService stop error: $error');
+    } finally {
+      _stopInProgress = null;
+      completion.complete();
+      _pump();
     }
   }
 }

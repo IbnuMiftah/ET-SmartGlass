@@ -1,8 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
+
+class _ControlledStopEngine extends FakeSpeechEngine {
+  final _stops = <Completer<void>>[];
+
+  @override
+  int get stopCount => _stops.length;
+
+  @override
+  Future<void> stop() {
+    final stop = Completer<void>();
+    _stops.add(stop);
+    return stop.future;
+  }
+
+  Future<void> completeStop(int index) async {
+    await super.stop();
+    _stops[index].complete();
+  }
+}
 
 void main() {
   group('VoiceUtterance & VoicePriority', () {
@@ -113,6 +134,107 @@ void main() {
         expect(service.activeUtterance, isNull);
 
         service.dispose();
+      },
+    );
+
+    test(
+      'overlapping stops cancel queued work without releasing playback early',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        await service.speak('A');
+
+        final firstStop = service.stop();
+        await service.speak('B');
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingUtterances.single.text, 'B');
+
+        final secondStop = service.stop();
+        await service.speak('C');
+        expect(engine.stopCount, 1);
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingUtterances.single.text, 'C');
+
+        await engine.completeStop(0);
+        await Future.wait([firstStop, secondStop]);
+        expect(engine.attemptedTexts, ['A', 'C']);
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.activeUtterance?.text, 'C');
+      },
+    );
+
+    test(
+      'a listener can stop an active selection before it reaches the engine',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        Future<void>? stop;
+        service.addListener(() {
+          if (service.activeUtterance?.text == 'A') {
+            stop = service.stop();
+          }
+        });
+
+        await service.speak('A');
+        expect(engine.attemptedTexts, isEmpty);
+        expect(engine.stopCount, 1);
+
+        await service.speak('B');
+        expect(engine.attemptedTexts, isEmpty);
+        await engine.completeStop(0);
+        await stop!;
+        expect(engine.attemptedTexts, ['B']);
+      },
+    );
+
+    test(
+      'a listener can preempt an active selection before it reaches the engine',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        Future<void>? preemption;
+        service.addListener(() {
+          if (service.activeUtterance?.text == 'A') {
+            preemption = service.enqueue(
+              'Warning',
+              priority: VoicePriority.safety,
+            );
+          }
+        });
+
+        await service.speak('A');
+        expect(engine.attemptedTexts, isEmpty);
+        expect(engine.stopCount, 1);
+        await engine.completeStop(0);
+        await preemption!;
+        expect(engine.attemptedTexts, ['Warning']);
+      },
+    );
+
+    test(
+      'dispose coalesces with preemption and blocks queued work after stop',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        await service.speak('A');
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        service.dispose();
+
+        expect(engine.stopCount, 1);
+        await engine.completeStop(0);
+        await preemption;
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingCount, 0);
+        expect(service.activeUtterance, isNull);
       },
     );
 
