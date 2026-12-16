@@ -110,7 +110,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
             _pending.isEmpty ||
             priority.outranks(_pending.first.utterance.priority));
 
-    _enqueuePrioritized(utterance, normalizedSourceKey);
+    if (!_enqueuePrioritized(utterance, normalizedSourceKey)) return;
 
     if (shouldPreempt) {
       _generation++;
@@ -121,7 +121,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       return;
     }
 
-    _pump();
+    if (!_pump()) notifyListeners();
   }
 
   @override
@@ -218,7 +218,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       entry.sourceKey == normalizedSourceKey &&
       (priority == null || entry.utterance.priority == priority);
 
-  void _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
+  bool _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
     _pending.removeWhere(
       (item) => utterance.priority.outranks(item.utterance.priority),
     );
@@ -232,14 +232,14 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
           utterance: utterance,
           sourceKey: sourceKey,
         );
-        return;
+        return true;
       }
     }
 
     while (_pending.length >= maxQueueLength) {
       final lowestPriority = _pending.last.utterance.priority;
       if (lowestPriority.outranks(utterance.priority)) {
-        return;
+        return false;
       }
       final oldestLowestIndex = _pending.indexWhere(
         (item) => item.utterance.priority == lowestPriority,
@@ -256,15 +256,16 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     } else {
       _pending.insert(insertIndex, entry);
     }
+    return true;
   }
 
-  void _pump() {
+  bool _pump() {
     if (_disposed ||
         _stopInProgress != null ||
         _activeUtterance != null ||
         _playingUtterance != null ||
         _pending.isEmpty) {
-      return;
+      return false;
     }
 
     final next = _pending.removeAt(0).utterance;
@@ -274,6 +275,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     if (!_disposed && gen == _generation && identical(_activeUtterance, next)) {
       unawaited(_runUtterance(next, gen));
     }
+    return true;
   }
 
   Future<void> _runUtterance(VoiceUtterance utterance, int gen) async {

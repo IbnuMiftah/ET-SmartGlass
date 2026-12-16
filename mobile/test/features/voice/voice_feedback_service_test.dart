@@ -595,6 +595,88 @@ void main() {
     );
 
     test(
+      'reports accepted queue changes, including replacements at capacity',
+      () async {
+        final engine = FakeSpeechEngine();
+        final service = VoiceFeedbackService(engine: engine, maxQueueLength: 1);
+        addTearDown(service.dispose);
+        final pendingSnapshots = <List<String>>[];
+        service.addListener(() {
+          pendingSnapshots.add(
+            service.pendingUtterances.map((u) => u.text).toList(),
+          );
+        });
+
+        await service.enqueue('A', priority: VoicePriority.safety);
+        expect(pendingSnapshots, [<String>[]]);
+        await service.enqueue('B', priority: VoicePriority.safety);
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+        ]);
+        await service.enqueue(
+          'C',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle',
+        );
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+        ]);
+        await service.enqueue(
+          'Updated C',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle',
+        );
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+          ['Updated C'],
+        ]);
+
+        await service.speak('Rejected lower priority');
+        await service.speak('  ');
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+          ['Updated C'],
+        ]);
+        expect(engine.attemptedTexts, ['A']);
+      },
+    );
+
+    for (final cancel in [false, true]) {
+      test(
+        'listener can act on a newly pending utterance (cancel: $cancel)',
+        () async {
+          final engine = _ControlledStopEngine();
+          final service = VoiceFeedbackService(engine: engine);
+          addTearDown(service.dispose);
+          Future<void>? interruption;
+          service.addListener(() {
+            if (service.pendingUtterances.any((u) => u.text == 'B')) {
+              interruption = cancel
+                  ? service.stop()
+                  : service.enqueue('Warning', priority: VoicePriority.safety);
+            }
+          });
+
+          await service.speak('A');
+          await service.speak('B');
+          expect(engine.stopCount, 1);
+          expect(engine.attemptedTexts, ['A']);
+          await engine.completeStop(0);
+          await interruption!;
+          expect(engine.attemptedTexts, cancel ? ['A'] : ['A', 'Warning']);
+          expect(service.pendingCount, 0);
+        },
+      );
+    }
+
+    test(
       'cancelPendingBySource enforces source, priority, notification, and dispose guards',
       () async {
         final engine = FakeSpeechEngine();
