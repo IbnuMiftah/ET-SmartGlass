@@ -30,6 +30,8 @@ class ObstacleAlertController extends ChangeNotifier {
 
   ObstacleAlertStatus? _lastSpokenStatus;
   DateTime? _lastSpokenAt;
+  DateTime? _connectedAt;
+  DateTime? _latestAcceptedReceivedAt;
   bool _disposed = false;
 
   ObstacleAlertController({
@@ -95,6 +97,8 @@ class ObstacleAlertController extends ChangeNotifier {
     if (connected) {
       if (_state.isConnected) return;
       _cancelStaleTimer();
+      _connectedAt = _clock();
+      _latestAcceptedReceivedAt = null;
       _setState(
         ObstacleAlertState.unknown(
           reason: ObstacleUnknownReason.awaitingReading,
@@ -110,6 +114,8 @@ class ObstacleAlertController extends ChangeNotifier {
     }
 
     _cancelStaleTimer();
+    _connectedAt = null;
+    _latestAcceptedReceivedAt = null;
     _setState(
       ObstacleAlertState.disconnected(
         isSimulatedSource: _telemetryPort.isSimulated,
@@ -117,38 +123,85 @@ class ObstacleAlertController extends ChangeNotifier {
     );
   }
 
+  /// Processes an incoming telemetry reading against [ObstacleReading.receivedAt].
+  ///
+  /// Assumes `receivedAt` is a phone-side receipt timestamp rather than a
+  /// firmware capture time or transport sequence number. Because receipt time
+  /// cannot reorder packets stamped only after BLE transport delay, true
+  /// source ordering remains a future hardware/protocol contract.
   void _handleReadingReceived(ObstacleReading reading) {
     if (_disposed || !_state.isConnected) return;
 
+    final now = _clock();
     final simulated = _telemetryPort.isSimulated || reading.isSimulated;
+    final age = now.difference(reading.receivedAt);
+
+    // 1. Future-timestamp guard: never create `clear`, never replace an active
+    // valid alert, never advance `_latestAcceptedReceivedAt`, and never extend timers.
+    if (age.isNegative) {
+      if (_latestAcceptedReceivedAt == null ||
+          (!reading.isValid && _state.latestValidReading == null)) {
+        _setUnknownState(
+          ObstacleUnknownReason.invalidReading,
+          isSimulatedSource: simulated,
+        );
+      }
+      return;
+    }
+
+    // 2. Prior-session guard: discard telemetry stamped before current connect.
+    if (_connectedAt != null && reading.receivedAt.isBefore(_connectedAt!)) {
+      return;
+    }
+
+    // 3. Strictly-older guard: discard packets strictly older than the latest
+    // accepted receipt in this session (equal timestamps remain allowed).
+    if (_latestAcceptedReceivedAt != null &&
+        reading.receivedAt.isBefore(_latestAcceptedReceivedAt!)) {
+      return;
+    }
+
+    // Advance accepted receipt watermark for every eligible in-session non-future
+    // reading (invalid, expired, or fresh valid) so older delayed clear packets
+    // cannot undo a newer invalid/stale state.
+    _latestAcceptedReceivedAt = reading.receivedAt;
+
+    // 4. Invalid payload guard.
     if (!reading.isValid) {
-      _cancelStaleTimer();
-      _setState(
-        ObstacleAlertState.unknown(
-          reason: ObstacleUnknownReason.invalidReading,
-          isSimulatedSource: simulated,
-        ),
+      _setUnknownState(
+        ObstacleUnknownReason.invalidReading,
+        isSimulatedSource: simulated,
       );
       return;
     }
 
-    final age = _clock().difference(reading.receivedAt);
-    final elapsed = age.isNegative ? Duration.zero : age;
-    if (elapsed >= staleAfter) {
-      _cancelStaleTimer();
-      _setState(
-        ObstacleAlertState.unknown(
-          reason: ObstacleUnknownReason.staleReading,
-          isSimulatedSource: simulated,
-        ),
+    // 5. Eligible packet expiry (`age >= staleAfter`).
+    if (age >= staleAfter) {
+      _setUnknownState(
+        ObstacleUnknownReason.staleReading,
+        isSimulatedSource: simulated,
       );
       return;
     }
 
-    final remaining = staleAfter - elapsed;
+    // 6. Eligible fresh valid reading.
+    final remaining = staleAfter - age;
     _restartStaleTimer(remaining);
     _setState(
       ObstacleAlertState.fromReading(reading, isSimulatedSource: simulated),
+    );
+  }
+
+  void _setUnknownState(
+    ObstacleUnknownReason reason, {
+    required bool isSimulatedSource,
+  }) {
+    _cancelStaleTimer();
+    _setState(
+      ObstacleAlertState.unknown(
+        reason: reason,
+        isSimulatedSource: isSimulatedSource,
+      ),
     );
   }
 
@@ -282,6 +335,8 @@ class ObstacleAlertController extends ChangeNotifier {
     unawaited(_readingSub?.cancel());
     _connectionSub = null;
     _readingSub = null;
+    _connectedAt = null;
+    _latestAcceptedReceivedAt = null;
     _clearPendingSafetyVoice();
     super.dispose();
   }

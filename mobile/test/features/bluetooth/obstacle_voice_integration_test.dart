@@ -115,10 +115,10 @@ void main() {
       voiceService.dispose();
     });
 
-    test(
+    testWidgets(
       '3. caution, lostFreshTelemetry (expired and malformed), and disconnected interrupt scene speech',
-      () async {
-        final now = DateTime.utc(2026, 12, 16, 1, 2);
+      (tester) async {
+        var now = DateTime.utc(2026, 12, 16, 1, 2);
         final engine = FakeSpeechEngine();
         final voiceService = VoiceFeedbackService(
           engine: engine,
@@ -132,84 +132,109 @@ void main() {
           clock: () => now,
         );
 
-        source.emitConnection(true);
-        await pumpEventQueue();
+        try {
+          source.emitConnection(true);
+          await tester.pump();
+          await tester.pump();
 
-        // Caution interrupts active scene speech.
-        await voiceService.speak('Scene before caution');
-        source.emitReading(
-          ObstacleReading(
-            distanceMeters:
-                FakeObstacleTelemetrySource.testCautionDistanceMeters,
-            level: ObstacleWarningLevel.caution,
-            receivedAt: now,
-            isSimulated: true,
-          ),
-        );
-        await pumpEventQueue();
-        expect(engine.stopCount, 1);
-        expect(
-          engine.activeText,
-          'Caution: obstacle detected 1.4 m ahead. Simulated telemetry.',
-        );
-        engine.completeCall(1);
-        await pumpEventQueue();
+          // Caution interrupts active scene speech.
+          await voiceService.speak('Scene before caution');
+          await tester.pump();
+          source.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testCautionDistanceMeters,
+              level: ObstacleWarningLevel.caution,
+              receivedAt: now,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(engine.stopCount, 1);
+          expect(
+            engine.activeText,
+            'Caution: obstacle detected 1.4 m ahead. Simulated telemetry.',
+          );
+          engine.completeCall(1);
+          await tester.pump();
+          await tester.pump();
 
-        // Expired telemetry (from caution -> stale unknown) interrupts active scene speech.
-        await voiceService.speak('Scene before stale reading');
-        source.emitReading(
-          ObstacleReading(
-            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
-            level: ObstacleWarningLevel.clear,
-            receivedAt: now.subtract(const Duration(seconds: 4)),
-            isSimulated: true,
-          ),
-        );
-        await pumpEventQueue();
-        expect(engine.stopCount, 2);
-        expect(
-          engine.activeText,
-          'Sensor reading expired. Path status unknown. Simulated telemetry.',
-        );
-        engine.completeCall(3);
-        await pumpEventQueue();
+          // Old/expired pre-connection packet must NOT erase caution or interrupt scene.
+          await voiceService.speak('Scene before stale reading');
+          await tester.pump();
+          source.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: now.subtract(const Duration(seconds: 4)),
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(controller.state.status, ObstacleAlertStatus.caution);
+          expect(engine.stopCount, 1);
+          expect(engine.activeText, 'Scene before stale reading');
 
-        // Establish fresh clear silently, then emit malformed reading while scene is active.
-        source.emitReading(
-          ObstacleReading(
-            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
-            level: ObstacleWarningLevel.clear,
-            receivedAt: now,
-            isSimulated: true,
-          ),
-        );
-        await pumpEventQueue();
-        expect(voiceService.isSpeaking, isFalse);
+          // Actual caution timer expiry (from caution -> stale unknown) interrupts active scene speech.
+          now = now.add(const Duration(seconds: 3));
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pump();
+          expect(engine.stopCount, 2);
+          expect(
+            engine.activeText,
+            'Sensor reading expired. Path status unknown. Simulated telemetry.',
+          );
+          engine.completeCall(3);
+          await tester.pump();
+          await tester.pump();
 
-        await voiceService.speak('Scene before invalid reading');
-        source.emitInvalidReading(receivedAt: now);
-        await pumpEventQueue();
-        expect(engine.stopCount, 3);
-        expect(
-          engine.activeText,
-          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
-        );
-        engine.completeCall(5);
-        await pumpEventQueue();
+          // Establish fresh clear silently, then emit malformed reading while scene is active.
+          source.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: now,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(voiceService.isSpeaking, isFalse);
 
-        // Disconnected while connected interrupts active scene speech.
-        await voiceService.speak('Scene before disconnect');
-        source.emitConnection(false);
-        await pumpEventQueue();
-        expect(engine.stopCount, 4);
-        expect(
-          engine.activeText,
-          'Glasses disconnected. Obstacle telemetry unavailable. Simulated telemetry.',
-        );
+          await voiceService.speak('Scene before invalid reading');
+          await tester.pump();
+          source.emitInvalidReading(receivedAt: now);
+          await tester.pump();
+          await tester.pump();
+          expect(engine.stopCount, 3);
+          expect(
+            engine.activeText,
+            'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+          );
+          engine.completeCall(5);
+          await tester.pump();
+          await tester.pump();
 
-        controller.dispose();
-        await source.dispose();
-        voiceService.dispose();
+          // Disconnected while connected interrupts active scene speech.
+          await voiceService.speak('Scene before disconnect');
+          await tester.pump();
+          source.emitConnection(false);
+          await tester.pump();
+          await tester.pump();
+          expect(engine.stopCount, 4);
+          expect(
+            engine.activeText,
+            'Glasses disconnected. Obstacle telemetry unavailable. Simulated telemetry.',
+          );
+        } finally {
+          controller.dispose();
+          await source.dispose();
+          voiceService.dispose();
+        }
       },
     );
 
@@ -955,6 +980,119 @@ void main() {
         await pumpEventQueue();
         expect(engine.spokenTexts, ['Active safety notice']);
         expect(voiceService.isSpeaking, isFalse);
+
+        controller.dispose();
+        await source.dispose();
+        voiceService.dispose();
+      },
+    );
+
+    test(
+      '14. rev2: delayed clear preserves queued loss notice after invalid reading and expired older packet never interrupts for stale loss',
+      () async {
+        var now = DateTime.utc(2026, 12, 16, 18, 5);
+        final sessionStart = now;
+        final engine = FakeSpeechEngine();
+        final voiceService = VoiceFeedbackService(
+          engine: engine,
+          clock: () => now,
+        );
+        final source = FakeObstacleTelemetrySource();
+        final controller = ObstacleAlertController.withSharedVoice(
+          telemetryPort: source,
+          voiceService: voiceService,
+          staleAfter: const Duration(seconds: 3),
+          clock: () => now,
+        );
+
+        await voiceService.enqueue(
+          'Active safety notice',
+          priority: VoicePriority.safety,
+        );
+        source.emitConnection(true);
+        await pumpEventQueue();
+
+        // T+1s: queue danger, then T+2s: newer invalid reading replaces it with loss notice.
+        now = now.add(const Duration(seconds: 1));
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: 0.8,
+            level: ObstacleWarningLevel.danger,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+
+        now = now.add(const Duration(seconds: 1));
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        expect(controller.state.status, ObstacleAlertStatus.unknown);
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // T+2.1s: delayed clear stamped T+1.5s must NOT restore clear or cancel loss notice.
+        now = now.add(const Duration(milliseconds: 100));
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: now.subtract(const Duration(milliseconds: 600)),
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(controller.state.status, ObstacleAlertStatus.unknown);
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // Release active safety notice -> queued telemetry-loss notice plays.
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(
+          engine.activeText,
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        );
+        engine.completeCall(1);
+        await pumpEventQueue();
+
+        // T+4s: fresh danger plays; starting scene speech + injecting expired older clear
+        // (T+1s) must neither erase danger nor interrupt scene speech.
+        now = sessionStart.add(const Duration(seconds: 4));
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: 0.7,
+            level: ObstacleWarningLevel.danger,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(
+          engine.activeText,
+          'Danger: obstacle 0.7 m ahead. Simulated telemetry.',
+        );
+        engine.completeCall(2);
+        await pumpEventQueue();
+
+        final stopsBeforeOldPacket = engine.stopCount;
+        await voiceService.speak('Scene description in progress');
+        now = now.add(const Duration(milliseconds: 100));
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: sessionStart.add(const Duration(seconds: 1)),
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(controller.state.status, ObstacleAlertStatus.danger);
+        expect(engine.stopCount, stopsBeforeOldPacket);
+        expect(engine.activeText, 'Scene description in progress');
 
         controller.dispose();
         await source.dispose();
