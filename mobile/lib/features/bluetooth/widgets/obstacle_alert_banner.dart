@@ -122,6 +122,7 @@ class ObstacleAlertBanner extends StatelessWidget {
           ObstacleUnknownReason.awaitingReading => 'Awaiting Sensor Reading',
           ObstacleUnknownReason.staleReading => 'Reading Expired (Unknown)',
           ObstacleUnknownReason.invalidReading => 'Invalid Reading (Unknown)',
+          ObstacleUnknownReason.readingsUnavailable => 'Telemetry Unavailable',
           null => 'Status Unknown',
         };
         return _BannerVisual(

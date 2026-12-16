@@ -3,7 +3,12 @@
 enum ObstacleWarningLevel { clear, caution, danger }
 
 /// Reason why obstacle alert telemetry is currently unknown while connected.
-enum ObstacleUnknownReason { awaitingReading, staleReading, invalidReading }
+enum ObstacleUnknownReason {
+  awaitingReading,
+  staleReading,
+  invalidReading,
+  readingsUnavailable,
+}
 
 /// Overall UI/audio state for mobile obstacle alert telemetry.
 enum ObstacleAlertStatus { disconnected, unknown, clear, caution, danger }
@@ -115,6 +120,8 @@ class ObstacleAlertState {
             'Sensor reading expired. Path status unknown.',
           ObstacleUnknownReason.invalidReading =>
             'Invalid sensor reading received. Path status unknown.',
+          ObstacleUnknownReason.readingsUnavailable =>
+            'Obstacle telemetry unavailable. Path status unknown.',
           null => 'Obstacle sensor status unknown.',
         };
       case ObstacleAlertStatus.clear:
