@@ -193,13 +193,18 @@ class ObstacleAlertController extends ChangeNotifier {
 
   /// Safety speech policy: speaks `danger`, `caution`, `lostFreshTelemetry`
   /// (fresh status degraded to `unknown` via expiry or malformed reading), and
-  /// `disconnected` transitions; keeps `clear` and initial `awaitingReading`
-  /// silent and enforces [alertRepeatCooldown] on repeated identical alerts.
+  /// `disconnected` transitions; clears obsolete pending notices on `clear` and
+  /// `awaitingReading` reconnects while preserving/refreshing ongoing `unknown`
+  /// notices in place and enforcing [alertRepeatCooldown].
   void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
     final voice = voiceFeedback;
     if (voice == null) return;
     if (!_shouldSpeakTransition(previous, next)) {
-      _clearPendingSafetyVoice();
+      if (_shouldClearPendingOnSilentTransition(next)) {
+        _clearPendingSafetyVoice();
+      } else if (next.status == ObstacleAlertStatus.unknown) {
+        _refreshPendingSafetyVoice(next.semanticAnnouncement);
+      }
       return;
     }
 
@@ -212,9 +217,7 @@ class ObstacleAlertController extends ChangeNotifier {
         _lastSpokenStatus == next.status &&
         _lastSpokenAt != null &&
         now.difference(_lastSpokenAt!) < alertRepeatCooldown) {
-      if (voice is SafetyVoiceFeedbackAdapter) {
-        voice.refreshPending(next.semanticAnnouncement);
-      }
+      _refreshPendingSafetyVoice(next.semanticAnnouncement);
       return;
     }
 
@@ -223,10 +226,22 @@ class ObstacleAlertController extends ChangeNotifier {
     unawaited(_speakSafely(next.semanticAnnouncement));
   }
 
+  bool _shouldClearPendingOnSilentTransition(ObstacleAlertState next) =>
+      next.status == ObstacleAlertStatus.clear ||
+      (next.status == ObstacleAlertStatus.unknown &&
+          next.unknownReason == ObstacleUnknownReason.awaitingReading);
+
   void _clearPendingSafetyVoice() {
     final voice = voiceFeedback;
     if (voice is SafetyVoiceFeedbackAdapter) {
       voice.clearPending();
+    }
+  }
+
+  void _refreshPendingSafetyVoice(String text) {
+    final voice = voiceFeedback;
+    if (voice is SafetyVoiceFeedbackAdapter) {
+      voice.refreshPending(text);
     }
   }
 

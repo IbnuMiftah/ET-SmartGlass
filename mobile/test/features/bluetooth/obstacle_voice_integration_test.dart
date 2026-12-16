@@ -722,5 +722,244 @@ void main() {
         voiceService.dispose();
       },
     );
+
+    test(
+      '11. rev3: repeated invalid readings preserve pending loss notice while unknown',
+      () async {
+        var now = DateTime.utc(2026, 12, 16, 16, 0);
+        final engine = FakeSpeechEngine();
+        final voiceService = VoiceFeedbackService(
+          engine: engine,
+          clock: () => now,
+        );
+        final source = FakeObstacleTelemetrySource();
+        final controller = ObstacleAlertController.withSharedVoice(
+          telemetryPort: source,
+          voiceService: voiceService,
+          clock: () => now,
+        );
+
+        await voiceService.enqueue(
+          'Active safety notice',
+          priority: VoicePriority.safety,
+        );
+        expect(engine.activeText, 'Active safety notice');
+
+        source.emitConnection(true);
+        await pumpEventQueue();
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(controller.state.status, ObstacleAlertStatus.clear);
+        expect(voiceService.pendingUtterances, isEmpty);
+
+        // First invalid reading (clear -> unknown) queues telemetry loss notice.
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        expect(controller.state.status, ObstacleAlertStatus.unknown);
+        expect(
+          controller.state.unknownReason,
+          ObstacleUnknownReason.invalidReading,
+        );
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+        expect(engine.stopCount, 0);
+
+        // Second invalid reading (unknown -> unknown) must preserve the pending loss notice.
+        now = now.add(const Duration(milliseconds: 200));
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+        expect(engine.stopCount, 0);
+
+        // Release active call -> plays exactly 1 unknown-status message.
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(
+          engine.activeText,
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        );
+
+        engine.completeCall(1);
+        await pumpEventQueue();
+        expect(voiceService.isSpeaking, isFalse);
+        expect(engine.spokenTexts, [
+          'Active safety notice',
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // Another invalid reading after playback completes must not re-announce.
+        now = now.add(const Duration(milliseconds: 200));
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        expect(voiceService.pendingUtterances, isEmpty);
+        expect(voiceService.isSpeaking, isFalse);
+        expect(engine.spokenTexts, [
+          'Active safety notice',
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        controller.dispose();
+        await source.dispose();
+        voiceService.dispose();
+      },
+    );
+
+    test(
+      '12. rev3: stale expiry followed by invalid reading preserves and refreshes pending loss notice in place',
+      () async {
+        final now = DateTime.utc(2026, 12, 16, 16, 1);
+        final engine = FakeSpeechEngine();
+        final voiceService = VoiceFeedbackService(
+          engine: engine,
+          clock: () => now,
+        );
+        final source = FakeObstacleTelemetrySource();
+        final controller = ObstacleAlertController.withSharedVoice(
+          telemetryPort: source,
+          voiceService: voiceService,
+          staleAfter: const Duration(milliseconds: 20),
+          clock: () => now,
+        );
+
+        await voiceService.enqueue(
+          'Active safety notice',
+          priority: VoicePriority.safety,
+        );
+        source.emitConnection(true);
+        await pumpEventQueue();
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+
+        // Let fresh clear expire naturally into staleReading while safety speech stays active.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await pumpEventQueue();
+        expect(controller.state.status, ObstacleAlertStatus.unknown);
+        expect(
+          controller.state.unknownReason,
+          ObstacleUnknownReason.staleReading,
+        );
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Sensor reading expired. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // Invalid reading during stale state must refresh in place without cancelling or duplicating.
+        source.emitInvalidReading(
+          receivedAt: now.add(const Duration(milliseconds: 50)),
+        );
+        await pumpEventQueue();
+        expect(
+          controller.state.unknownReason,
+          ObstacleUnknownReason.invalidReading,
+        );
+        expect(engine.stopCount, 0);
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // Release held speech -> speaks exactly 1 refreshed unknown-status message.
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(
+          engine.activeText,
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        );
+        engine.completeCall(1);
+        await pumpEventQueue();
+        expect(voiceService.isSpeaking, isFalse);
+        expect(engine.spokenTexts, [
+          'Active safety notice',
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        controller.dispose();
+        await source.dispose();
+        voiceService.dispose();
+      },
+    );
+
+    test(
+      '13. rev3: fresh clear before playback still cancels preserved pending loss notice',
+      () async {
+        var now = DateTime.utc(2026, 12, 16, 16, 2);
+        final engine = FakeSpeechEngine();
+        final voiceService = VoiceFeedbackService(
+          engine: engine,
+          clock: () => now,
+        );
+        final source = FakeObstacleTelemetrySource();
+        final controller = ObstacleAlertController.withSharedVoice(
+          telemetryPort: source,
+          voiceService: voiceService,
+          clock: () => now,
+        );
+
+        await voiceService.enqueue(
+          'Active safety notice',
+          priority: VoicePriority.safety,
+        );
+        source.emitConnection(true);
+        await pumpEventQueue();
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        now = now.add(const Duration(milliseconds: 100));
+        source.emitInvalidReading(receivedAt: now);
+        await pumpEventQueue();
+        expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
+          'Invalid sensor reading received. Path status unknown. Simulated telemetry.',
+        ]);
+
+        // Fresh recovery before playback must discard the pending loss notice silently.
+        now = now.add(const Duration(milliseconds: 100));
+        source.emitReading(
+          ObstacleReading(
+            distanceMeters: FakeObstacleTelemetrySource.testClearDistanceMeters,
+            level: ObstacleWarningLevel.clear,
+            receivedAt: now,
+            isSimulated: true,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(controller.state.status, ObstacleAlertStatus.clear);
+        expect(voiceService.pendingUtterances, isEmpty);
+        expect(engine.stopCount, 0);
+
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(engine.spokenTexts, ['Active safety notice']);
+        expect(voiceService.isSpeaking, isFalse);
+
+        controller.dispose();
+        await source.dispose();
+        voiceService.dispose();
+      },
+    );
   });
 }
