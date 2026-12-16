@@ -30,6 +30,8 @@ class ObstacleAlertController extends ChangeNotifier {
 
   ObstacleAlertStatus? _lastSpokenStatus;
   DateTime? _lastSpokenAt;
+  DateTime? _connectedAt;
+  DateTime? _latestAcceptedReceivedAt;
   bool _disposed = false;
 
   ObstacleAlertController({
@@ -95,6 +97,8 @@ class ObstacleAlertController extends ChangeNotifier {
     if (connected) {
       if (_state.isConnected) return;
       _cancelStaleTimer();
+      _connectedAt = _clock();
+      _latestAcceptedReceivedAt = null;
       _setState(
         ObstacleAlertState.unknown(
           reason: ObstacleUnknownReason.awaitingReading,
@@ -110,6 +114,8 @@ class ObstacleAlertController extends ChangeNotifier {
     }
 
     _cancelStaleTimer();
+    _connectedAt = null;
+    _latestAcceptedReceivedAt = null;
     _setState(
       ObstacleAlertState.disconnected(
         isSimulatedSource: _telemetryPort.isSimulated,
@@ -117,38 +123,75 @@ class ObstacleAlertController extends ChangeNotifier {
     );
   }
 
+  /// Processes an incoming telemetry reading against [ObstacleReading.receivedAt].
+  ///
+  /// Assumes `receivedAt` is a phone-side receipt timestamp rather than a
+  /// firmware capture time or transport sequence number. Because receipt time
+  /// cannot reorder packets stamped only after BLE transport delay, true
+  /// source ordering remains a future hardware/protocol contract.
   void _handleReadingReceived(ObstacleReading reading) {
     if (_disposed || !_state.isConnected) return;
 
+    final now = _clock();
     final simulated = _telemetryPort.isSimulated || reading.isSimulated;
+    final age = now.difference(reading.receivedAt);
+
+    if (age.isNegative) {
+      if (_latestAcceptedReceivedAt == null ||
+          (!reading.isValid && _state.latestValidReading == null)) {
+        _setUnknownState(
+          ObstacleUnknownReason.invalidReading,
+          isSimulatedSource: simulated,
+        );
+      }
+      return;
+    }
+
+    // Check expiry before prior-session/watermark checks so already-expired
+    // packets relative to `clock()` (age >= staleAfter) still degrade cleanly.
+    if (reading.isValid && age >= staleAfter) {
+      _setUnknownState(
+        ObstacleUnknownReason.staleReading,
+        isSimulatedSource: simulated,
+      );
+      return;
+    }
+
+    if (_connectedAt != null && reading.receivedAt.isBefore(_connectedAt!)) {
+      return;
+    }
+
+    if (_latestAcceptedReceivedAt != null &&
+        reading.receivedAt.isBefore(_latestAcceptedReceivedAt!)) {
+      return;
+    }
+
     if (!reading.isValid) {
-      _cancelStaleTimer();
-      _setState(
-        ObstacleAlertState.unknown(
-          reason: ObstacleUnknownReason.invalidReading,
-          isSimulatedSource: simulated,
-        ),
+      _setUnknownState(
+        ObstacleUnknownReason.invalidReading,
+        isSimulatedSource: simulated,
       );
       return;
     }
 
-    final age = _clock().difference(reading.receivedAt);
-    final elapsed = age.isNegative ? Duration.zero : age;
-    if (elapsed >= staleAfter) {
-      _cancelStaleTimer();
-      _setState(
-        ObstacleAlertState.unknown(
-          reason: ObstacleUnknownReason.staleReading,
-          isSimulatedSource: simulated,
-        ),
-      );
-      return;
-    }
-
-    final remaining = staleAfter - elapsed;
+    _latestAcceptedReceivedAt = reading.receivedAt;
+    final remaining = staleAfter - age;
     _restartStaleTimer(remaining);
     _setState(
       ObstacleAlertState.fromReading(reading, isSimulatedSource: simulated),
+    );
+  }
+
+  void _setUnknownState(
+    ObstacleUnknownReason reason, {
+    required bool isSimulatedSource,
+  }) {
+    _cancelStaleTimer();
+    _setState(
+      ObstacleAlertState.unknown(
+        reason: reason,
+        isSimulatedSource: isSimulatedSource,
+      ),
     );
   }
 
@@ -282,6 +325,8 @@ class ObstacleAlertController extends ChangeNotifier {
     unawaited(_readingSub?.cancel());
     _connectionSub = null;
     _readingSub = null;
+    _connectedAt = null;
+    _latestAcceptedReceivedAt = null;
     _clearPendingSafetyVoice();
     super.dispose();
   }

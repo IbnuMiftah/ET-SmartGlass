@@ -439,4 +439,303 @@ void main() {
     expect(notifications, 0);
     expect(voice.spoken, isEmpty);
   });
+
+  group('timestamp, future, and session-boundary hardening', () {
+    testWidgets(
+      '1. delayed older clear cannot overwrite newer danger or alter expiry timer',
+      (tester) async {
+        final testSource = FakeObstacleTelemetrySource();
+        final testVoice = _RecordingVoiceFeedback();
+        var testNow = DateTime.utc(2026, 12, 16, 17, 0);
+        final testController = ObstacleAlertController(
+          telemetryPort: testSource,
+          voiceFeedback: testVoice,
+          staleAfter: const Duration(seconds: 3),
+          clock: () => testNow,
+        );
+
+        try {
+          testSource.emitConnection(true);
+          await tester.pump();
+
+          testNow = testNow.add(const Duration(seconds: 2));
+          await tester.pump(const Duration(seconds: 2));
+
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testDangerDistanceMeters,
+              level: ObstacleWarningLevel.danger,
+              receivedAt: testNow,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+
+          // Deliver delayed clear stamped T+1s (within 3s staleAfter) while still at T+2s.
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: testNow.subtract(const Duration(seconds: 1)),
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+
+          // State must stay danger, and expiry must still happen at T+2s + 3s = T+5s.
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+          expect(
+            testController.state.latestValidReading?.distanceMeters,
+            FakeObstacleTelemetrySource.testDangerDistanceMeters,
+          );
+
+          testNow = testNow.add(const Duration(milliseconds: 2500));
+          await tester.pump(const Duration(milliseconds: 2500));
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+
+          testNow = testNow.add(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(testController.state.status, ObstacleAlertStatus.unknown);
+          expect(
+            testController.state.unknownReason,
+            ObstacleUnknownReason.staleReading,
+          );
+        } finally {
+          testController.dispose();
+          await testSource.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      '2a. future-stamped clear without prior reading stays unknown and leaves watermark unset',
+      (tester) async {
+        final testSource = FakeObstacleTelemetrySource();
+        final testVoice = _RecordingVoiceFeedback();
+        var testNow = DateTime.utc(2026, 12, 16, 17, 1);
+        final testController = ObstacleAlertController(
+          telemetryPort: testSource,
+          voiceFeedback: testVoice,
+          staleAfter: const Duration(seconds: 3),
+          clock: () => testNow,
+        );
+
+        try {
+          testSource.emitConnection(true);
+          await tester.pump();
+
+          // Deliver future-stamped clear (T+60s) at clock T.
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: testNow.add(const Duration(seconds: 60)),
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+
+          expect(testController.state.status, ObstacleAlertStatus.unknown);
+          expect(
+            testController.state.unknownReason,
+            ObstacleUnknownReason.invalidReading,
+          );
+          expect(testController.state.latestValidReading, isNull);
+
+          // Valid reading stamped T+1s arriving at T+1s must still be accepted
+          // (watermark was not polluted by T+60s).
+          testNow = testNow.add(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testDangerDistanceMeters,
+              level: ObstacleWarningLevel.danger,
+              receivedAt: testNow,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+          expect(
+            testController.state.latestValidReading?.distanceMeters,
+            FakeObstacleTelemetrySource.testDangerDistanceMeters,
+          );
+        } finally {
+          testController.dispose();
+          await testSource.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      '2b. future-stamped clear during active danger neither overrides state, extends timer, nor pollutes watermark',
+      (tester) async {
+        final testSource = FakeObstacleTelemetrySource();
+        final testVoice = _RecordingVoiceFeedback();
+        var testNow = DateTime.utc(2026, 12, 16, 17, 2);
+        final testController = ObstacleAlertController(
+          telemetryPort: testSource,
+          voiceFeedback: testVoice,
+          staleAfter: const Duration(seconds: 3),
+          clock: () => testNow,
+        );
+
+        try {
+          testSource.emitConnection(true);
+          await tester.pump();
+
+          // Establish trustworthy danger at T+1s (timer expires at T+4s).
+          testNow = testNow.add(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+          final dangerAt = testNow;
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testDangerDistanceMeters,
+              level: ObstacleWarningLevel.danger,
+              receivedAt: dangerAt,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+
+          // At T+2s deliver future-stamped clear (T+60s).
+          testNow = testNow.add(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: dangerAt.add(const Duration(seconds: 59)),
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+
+          // Valid update at T+2s arrives -> accepted because watermark remained T+1s.
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testCautionDistanceMeters,
+              level: ObstacleWarningLevel.caution,
+              receivedAt: testNow,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.caution);
+
+          // Verify a second future clear (at T+2.5s) does NOT extend the T+2s+3s timer.
+          testNow = testNow.add(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 500));
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: dangerAt.add(const Duration(seconds: 59)),
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.caution);
+
+          // At T+5s (3.0s after T+2s, before T+2.5s + 3s) caution must expire.
+          testNow = testNow.add(const Duration(milliseconds: 2500));
+          await tester.pump(const Duration(milliseconds: 2500));
+          expect(testController.state.status, ObstacleAlertStatus.unknown);
+          expect(
+            testController.state.unknownReason,
+            ObstacleUnknownReason.staleReading,
+          );
+        } finally {
+          testController.dispose();
+          await testSource.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      '3. prior-session young clear arriving after disconnect and reconnect is discarded',
+      (tester) async {
+        final testSource = FakeObstacleTelemetrySource();
+        final testVoice = _RecordingVoiceFeedback();
+        var testNow = DateTime.utc(2026, 12, 16, 17, 3);
+        final testController = ObstacleAlertController(
+          telemetryPort: testSource,
+          voiceFeedback: testVoice,
+          staleAfter: const Duration(seconds: 3),
+          clock: () => testNow,
+        );
+
+        try {
+          testSource.emitConnection(true);
+          await tester.pump();
+
+          testNow = testNow.add(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+          final priorSessionStamp = testNow;
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testDangerDistanceMeters,
+              level: ObstacleWarningLevel.danger,
+              receivedAt: priorSessionStamp,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.danger);
+
+          testNow = testNow.add(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 500));
+          testSource.emitConnection(false);
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.disconnected);
+
+          testNow = testNow.add(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 500));
+          testSource.emitConnection(true);
+          await tester.pump();
+          expect(testController.state.status, ObstacleAlertStatus.unknown);
+          expect(
+            testController.state.unknownReason,
+            ObstacleUnknownReason.awaitingReading,
+          );
+
+          // Still-young clear stamped T+1s (< connectedAt T+2s, age 1s < 3s) arrives.
+          testSource.emitReading(
+            ObstacleReading(
+              distanceMeters:
+                  FakeObstacleTelemetrySource.testClearDistanceMeters,
+              level: ObstacleWarningLevel.clear,
+              receivedAt: priorSessionStamp,
+              isSimulated: true,
+            ),
+          );
+          await tester.pump();
+
+          expect(testController.state.status, ObstacleAlertStatus.unknown);
+          expect(
+            testController.state.unknownReason,
+            ObstacleUnknownReason.awaitingReading,
+          );
+          expect(testController.state.latestValidReading, isNull);
+        } finally {
+          testController.dispose();
+          await testSource.dispose();
+        }
+      },
+    );
+  });
 }
