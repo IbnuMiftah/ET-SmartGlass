@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
 import 'core/theme/app_theme.dart';
+import 'features/camera/services/glasses_snapshot_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,10 +15,25 @@ Future<void> main() async {
     debugPrint('Startup preference load skipped: $e');
   }
 
+  const cameraUrl = String.fromEnvironment('GLASSES_SNAPSHOT_URL');
+  GlassesSnapshotClient? glassesCamera;
+  if (cameraUrl.isNotEmpty) {
+    try {
+      glassesCamera = GlassesSnapshotClient(Uri.parse(cameraUrl));
+    } on FormatException catch (error) {
+      debugPrint('Invalid glasses camera URL: ${error.message}');
+    } on ArgumentError catch (error) {
+      debugPrint('Invalid glasses camera URL: ${error.message}');
+    }
+  }
+
   runApp(
     ETSmartGlassApp(
       highContrastNotifier: highContrastNotifier,
-      router: createAppRouter(highContrastNotifier: highContrastNotifier),
+      router: createAppRouter(
+        highContrastNotifier: highContrastNotifier,
+        glassesCamera: glassesCamera,
+      ),
     ),
   );
 }

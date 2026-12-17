@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:et_smartglass/core/constants/route_constants.dart';
 import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
+import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/ask_screen.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/describe_screen.dart';
 import 'package:et_smartglass/features/bluetooth/screens/bluetooth_screen.dart';
@@ -17,6 +18,7 @@ GoRouter createAppRouter({
   ApiService? apiService,
   DatabaseService? databaseService,
   ValueNotifier<bool>? highContrastNotifier,
+  CameraImageSource? glassesCamera,
 }) {
   return GoRouter(
     initialLocation: RouteConstants.home,
@@ -31,20 +33,27 @@ GoRouter createAppRouter({
         builder: (_, _) => DescribeScreen(
           apiService: apiService,
           databaseService: databaseService,
+          glassesCamera: glassesCamera,
         ),
       ),
       GoRoute(
         path: RouteConstants.ask,
-        builder: (_, _) =>
-            AskScreen(apiService: apiService, databaseService: databaseService),
+        builder: (_, _) => AskScreen(
+          apiService: apiService,
+          databaseService: databaseService,
+          glassesCamera: glassesCamera,
+        ),
       ),
       GoRoute(
         path: RouteConstants.read,
-        builder: (_, _) => ReadScreen(databaseService: databaseService),
+        builder: (_, _) => ReadScreen(
+          databaseService: databaseService,
+          glassesCamera: glassesCamera,
+        ),
       ),
       GoRoute(
         path: RouteConstants.camera,
-        builder: (_, _) => const CameraScreen(),
+        builder: (_, _) => CameraScreen(glassesCamera: glassesCamera),
       ),
       GoRoute(
         path: RouteConstants.navigation,
