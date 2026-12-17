@@ -27,10 +27,10 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final List<_PendingEntry> _pending = <_PendingEntry>[];
 
   VoiceUtterance? _activeUtterance;
+  VoiceUtterance? _playingUtterance;
   int _generation = 0;
-  int _preemptToken = 0;
   int _nextId = 0;
-  bool _stoppingForPreemption = false;
+  Future<void>? _stopInProgress;
   bool _disposed = false;
   Object? _lastError;
 
@@ -49,7 +49,9 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   }
 
   /// Utterance currently playing on [_engine], or `null` when idle.
-  VoiceUtterance? get activeUtterance => _activeUtterance;
+  VoiceUtterance? get activeUtterance =>
+      _activeUtterance ??
+      (_disposed || _stopInProgress != null ? null : _playingUtterance);
 
   /// Snapshot of waiting utterances ordered by priority then FIFO arrival.
   List<VoiceUtterance> get pendingUtterances =>
@@ -61,7 +63,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   int get pendingCount => _pending.length;
 
   /// Whether an utterance is currently active on [_engine].
-  bool get isSpeaking => _activeUtterance != null;
+  bool get isSpeaking => activeUtterance != null;
 
   /// Whether this service has been permanently disposed.
   bool get isDisposed => _disposed;
@@ -98,43 +100,43 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       enqueuedAt: _clock(),
     );
 
-    final active = _activeUtterance;
-    final shouldPreempt = active != null && priority.outranks(active.priority);
+    final active = activeUtterance;
+    // After a failed interruption, let a newly urgent request retry once it
+    // outranks both the continuing playback and any already waiting warning.
+    final shouldPreempt =
+        active != null &&
+        priority.outranks(active.priority) &&
+        (_activeUtterance != null ||
+            _pending.isEmpty ||
+            priority.outranks(_pending.first.utterance.priority));
 
-    _enqueuePrioritized(utterance, normalizedSourceKey);
+    if (!_enqueuePrioritized(utterance, normalizedSourceKey)) return;
 
     if (shouldPreempt) {
       _generation++;
       _activeUtterance = null;
-      _stoppingForPreemption = true;
-      final token = ++_preemptToken;
+      final stop = _beginStop();
       notifyListeners();
-
-      await _stopEngineSafely();
-      if (_disposed || token != _preemptToken) return;
-
-      _stoppingForPreemption = false;
-      _pump();
+      await stop;
       return;
     }
 
-    _pump();
+    if (!_pump()) notifyListeners();
   }
 
   @override
   Future<void> stop() async {
     if (_disposed) return;
 
-    final changed = _activeUtterance != null || _pending.isNotEmpty;
+    final changed = activeUtterance != null || _pending.isNotEmpty;
     _pending.clear();
     _generation++;
-    _preemptToken++;
-    _stoppingForPreemption = false;
     _activeUtterance = null;
+    final stop = _beginStop();
     if (changed) {
       notifyListeners();
     }
-    await _stopEngineSafely();
+    await stop;
   }
 
   @override
@@ -143,10 +145,8 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     _disposed = true;
     _pending.clear();
     _generation++;
-    _preemptToken++;
-    _stoppingForPreemption = false;
     _activeUtterance = null;
-    unawaited(_stopEngineSafely());
+    unawaited(_beginStop());
     super.dispose();
   }
 
@@ -218,7 +218,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       entry.sourceKey == normalizedSourceKey &&
       (priority == null || entry.utterance.priority == priority);
 
-  void _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
+  bool _enqueuePrioritized(VoiceUtterance utterance, String? sourceKey) {
     _pending.removeWhere(
       (item) => utterance.priority.outranks(item.utterance.priority),
     );
@@ -232,14 +232,14 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
           utterance: utterance,
           sourceKey: sourceKey,
         );
-        return;
+        return true;
       }
     }
 
     while (_pending.length >= maxQueueLength) {
       final lowestPriority = _pending.last.utterance.priority;
       if (lowestPriority.outranks(utterance.priority)) {
-        return;
+        return false;
       }
       final oldestLowestIndex = _pending.indexWhere(
         (item) => item.utterance.priority == lowestPriority,
@@ -256,44 +256,73 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     } else {
       _pending.insert(insertIndex, entry);
     }
+    return true;
   }
 
-  void _pump() {
+  bool _pump() {
     if (_disposed ||
-        _stoppingForPreemption ||
+        _stopInProgress != null ||
         _activeUtterance != null ||
+        _playingUtterance != null ||
         _pending.isEmpty) {
-      return;
+      return false;
     }
 
     final next = _pending.removeAt(0).utterance;
     final gen = ++_generation;
     _activeUtterance = next;
     notifyListeners();
-    unawaited(_runUtterance(next, gen));
+    if (!_disposed && gen == _generation && identical(_activeUtterance, next)) {
+      unawaited(_runUtterance(next, gen));
+    }
+    return true;
   }
 
   Future<void> _runUtterance(VoiceUtterance utterance, int gen) async {
+    _playingUtterance = utterance;
     try {
       await _engine.speak(utterance.text);
     } catch (error) {
       _lastError = error;
       debugPrint('VoiceFeedbackService speech error: $error');
     } finally {
-      if (!_disposed && gen == _generation) {
-        _activeUtterance = null;
-        notifyListeners();
-        _pump();
+      if (identical(_playingUtterance, utterance)) {
+        _playingUtterance = null;
+        if (!_disposed && _stopInProgress == null) {
+          if (gen == _generation) _activeUtterance = null;
+          notifyListeners();
+          _pump();
+        }
       }
     }
   }
 
-  Future<void> _stopEngineSafely() async {
+  Future<void> _beginStop() {
+    final inProgress = _stopInProgress;
+    if (inProgress != null) return inProgress;
+
+    final completion = Completer<void>();
+    _stopInProgress = completion.future;
+    unawaited(_runStop(completion));
+    return completion.future;
+  }
+
+  Future<void> _runStop(Completer<void> completion) async {
+    var failed = false;
     try {
-      await _engine.stop();
+      await Future<void>.sync(_engine.stop);
+      _playingUtterance = null;
     } catch (error) {
+      failed = true;
       _lastError = error;
       debugPrint('VoiceFeedbackService stop error: $error');
+    } finally {
+      _stopInProgress = null;
+      completion.complete();
+      if (!_disposed && failed) notifyListeners();
+      // A driver that neither stops successfully nor settles its playback
+      // future can leave speech queued until a later stop succeeds.
+      _pump();
     }
   }
 }

@@ -29,6 +29,28 @@ class ObstacleAlertBanner extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (state.isSimulatedSource) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border.all(
+                    color: colors.onSurface.withValues(alpha: 0.4),
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Simulated telemetry (hardware unverified)',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -54,34 +76,15 @@ class ObstacleAlertBanner extends StatelessWidget {
                 ),
               ],
             ),
-            if (distance != null && distance.isFinite && distance >= 0) ...[
+            if (state.status != ObstacleAlertStatus.clear &&
+                distance != null &&
+                distance.isFinite &&
+                distance >= 0) ...[
               const SizedBox(height: 12),
               Text(
                 'Measured distance: ${distance.toStringAsFixed(1)} m',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (state.isSimulatedSource) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  border: Border.all(
-                    color: colors.onSurface.withValues(alpha: 0.4),
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Simulated telemetry (hardware unverified)',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
                 ),
               ),
             ],
@@ -110,8 +113,8 @@ class ObstacleAlertBanner extends StatelessWidget {
         );
       case ObstacleAlertStatus.clear:
         return _BannerVisual(
-          heading: 'Clear Ahead',
-          icon: Icons.check_circle_outline,
+          heading: 'No proximity warning',
+          icon: Icons.sensors,
           accentColor: colors.secondary,
         );
       case ObstacleAlertStatus.unknown:
@@ -119,6 +122,7 @@ class ObstacleAlertBanner extends StatelessWidget {
           ObstacleUnknownReason.awaitingReading => 'Awaiting Sensor Reading',
           ObstacleUnknownReason.staleReading => 'Reading Expired (Unknown)',
           ObstacleUnknownReason.invalidReading => 'Invalid Reading (Unknown)',
+          ObstacleUnknownReason.readingsUnavailable => 'Telemetry Unavailable',
           null => 'Status Unknown',
         };
         return _BannerVisual(

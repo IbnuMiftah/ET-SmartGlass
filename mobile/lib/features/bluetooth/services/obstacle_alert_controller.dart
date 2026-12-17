@@ -31,7 +31,8 @@ class ObstacleAlertController extends ChangeNotifier {
   ObstacleAlertStatus? _lastSpokenStatus;
   DateTime? _lastSpokenAt;
   DateTime? _connectedAt;
-  DateTime? _latestAcceptedReceivedAt;
+  DateTime? _receivedAtLowerBound;
+  bool _readingStreamClosed = false;
   bool _disposed = false;
 
   ObstacleAlertController({
@@ -51,13 +52,12 @@ class ObstacleAlertController extends ChangeNotifier {
         debugPrint('ObstacleAlertController connection stream error: $error');
         _handleConnectionChanged(false);
       },
+      onDone: () => _handleConnectionChanged(false),
     );
     _readingSub = _telemetryPort.obstacleReadingStream.listen(
       _handleReadingReceived,
-      onError: (Object error) {
-        debugPrint('ObstacleAlertController reading stream error: $error');
-        _transitionToInvalid();
-      },
+      onError: _handleReadingError,
+      onDone: _handleReadingStreamClosed,
     );
   }
 
@@ -98,10 +98,12 @@ class ObstacleAlertController extends ChangeNotifier {
       if (_state.isConnected) return;
       _cancelStaleTimer();
       _connectedAt = _clock();
-      _latestAcceptedReceivedAt = null;
+      _receivedAtLowerBound = null;
       _setState(
         ObstacleAlertState.unknown(
-          reason: ObstacleUnknownReason.awaitingReading,
+          reason: _readingStreamClosed
+              ? ObstacleUnknownReason.readingsUnavailable
+              : ObstacleUnknownReason.awaitingReading,
           isSimulatedSource: _telemetryPort.isSimulated,
         ),
       );
@@ -115,7 +117,7 @@ class ObstacleAlertController extends ChangeNotifier {
 
     _cancelStaleTimer();
     _connectedAt = null;
-    _latestAcceptedReceivedAt = null;
+    _receivedAtLowerBound = null;
     _setState(
       ObstacleAlertState.disconnected(
         isSimulatedSource: _telemetryPort.isSimulated,
@@ -137,9 +139,9 @@ class ObstacleAlertController extends ChangeNotifier {
     final age = now.difference(reading.receivedAt);
 
     // 1. Future-timestamp guard: never create `clear`, never replace an active
-    // valid alert, never advance `_latestAcceptedReceivedAt`, and never extend timers.
+    // valid alert, never advance `_receivedAtLowerBound`, and never extend timers.
     if (age.isNegative) {
-      if (_latestAcceptedReceivedAt == null ||
+      if (_receivedAtLowerBound == null ||
           (!reading.isValid && _state.latestValidReading == null)) {
         _setUnknownState(
           ObstacleUnknownReason.invalidReading,
@@ -154,17 +156,16 @@ class ObstacleAlertController extends ChangeNotifier {
       return;
     }
 
-    // 3. Strictly-older guard: discard packets strictly older than the latest
-    // accepted receipt in this session (equal timestamps remain allowed).
-    if (_latestAcceptedReceivedAt != null &&
-        reading.receivedAt.isBefore(_latestAcceptedReceivedAt!)) {
+    // 3. Discard packets older than the latest accepted receipt or observed
+    // stream error in this session (equal timestamps remain allowed).
+    if (_receivedAtLowerBound != null &&
+        reading.receivedAt.isBefore(_receivedAtLowerBound!)) {
       return;
     }
 
-    // Advance accepted receipt watermark for every eligible in-session non-future
-    // reading (invalid, expired, or fresh valid) so older delayed clear packets
-    // cannot undo a newer invalid/stale state.
-    _latestAcceptedReceivedAt = reading.receivedAt;
+    // Advance the bound for every eligible reading so delayed packets cannot
+    // undo a newer invalid or stale state.
+    _receivedAtLowerBound = reading.receivedAt;
 
     // 4. Invalid payload guard.
     if (!reading.isValid) {
@@ -205,14 +206,29 @@ class ObstacleAlertController extends ChangeNotifier {
     );
   }
 
-  void _transitionToInvalid() {
+  void _handleReadingError(Object error) {
     if (_disposed || !_state.isConnected) return;
-    _cancelStaleTimer();
-    _setState(
-      ObstacleAlertState.unknown(
-        reason: ObstacleUnknownReason.invalidReading,
-        isSimulatedSource: _telemetryPort.isSimulated,
-      ),
+    debugPrint('ObstacleAlertController reading stream error: $error');
+
+    final observedAt = _clock();
+    final lowerBound = _receivedAtLowerBound;
+    if (lowerBound == null || observedAt.isAfter(lowerBound)) {
+      _receivedAtLowerBound = observedAt;
+    }
+    _setUnknownState(
+      ObstacleUnknownReason.invalidReading,
+      isSimulatedSource: _telemetryPort.isSimulated,
+    );
+  }
+
+  void _handleReadingStreamClosed() {
+    if (_disposed) return;
+    _readingStreamClosed = true;
+    if (!_state.isConnected) return;
+
+    _setUnknownState(
+      ObstacleUnknownReason.readingsUnavailable,
+      isSimulatedSource: _telemetryPort.isSimulated,
     );
   }
 
@@ -247,13 +263,13 @@ class ObstacleAlertController extends ChangeNotifier {
   /// Safety speech policy: speaks `danger`, `caution`, `lostFreshTelemetry`
   /// (fresh status degraded to `unknown` via expiry or malformed reading), and
   /// `disconnected` transitions; clears obsolete pending notices on `clear` and
-  /// `awaitingReading` reconnects while preserving/refreshing ongoing `unknown`
+  /// reconnects while preserving/refreshing ongoing `unknown`
   /// notices in place and enforcing [alertRepeatCooldown].
   void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
     final voice = voiceFeedback;
     if (voice == null) return;
     if (!_shouldSpeakTransition(previous, next)) {
-      if (_shouldClearPendingOnSilentTransition(next)) {
+      if (_shouldClearPendingOnSilentTransition(previous, next)) {
         _clearPendingSafetyVoice();
       } else if (next.status == ObstacleAlertStatus.unknown) {
         _refreshPendingSafetyVoice(next.semanticAnnouncement);
@@ -279,10 +295,12 @@ class ObstacleAlertController extends ChangeNotifier {
     unawaited(_speakSafely(next.semanticAnnouncement));
   }
 
-  bool _shouldClearPendingOnSilentTransition(ObstacleAlertState next) =>
+  bool _shouldClearPendingOnSilentTransition(
+    ObstacleAlertState previous,
+    ObstacleAlertState next,
+  ) =>
       next.status == ObstacleAlertStatus.clear ||
-      (next.status == ObstacleAlertStatus.unknown &&
-          next.unknownReason == ObstacleUnknownReason.awaitingReading);
+      (next.status == ObstacleAlertStatus.unknown && !previous.isConnected);
 
   void _clearPendingSafetyVoice() {
     final voice = voiceFeedback;
@@ -336,7 +354,7 @@ class ObstacleAlertController extends ChangeNotifier {
     _connectionSub = null;
     _readingSub = null;
     _connectedAt = null;
-    _latestAcceptedReceivedAt = null;
+    _receivedAtLowerBound = null;
     _clearPendingSafetyVoice();
     super.dispose();
   }

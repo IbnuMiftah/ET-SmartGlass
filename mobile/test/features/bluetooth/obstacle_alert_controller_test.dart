@@ -1,8 +1,43 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
+import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
+import 'package:et_smartglass/features/voice/services/speech_engine.dart';
+import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
+
+class _ControllableTelemetrySource implements ObstacleTelemetryPort {
+  final connection = StreamController<bool>.broadcast();
+  final readings = StreamController<ObstacleReading>.broadcast();
+
+  @override
+  bool get isSimulated => true;
+
+  @override
+  Stream<bool> get connectionStatusStream => connection.stream;
+
+  @override
+  Stream<ObstacleReading> get obstacleReadingStream => readings.stream;
+
+  void emit(ObstacleWarningLevel level, DateTime receivedAt) {
+    readings.add(
+      ObstacleReading(
+        distanceMeters: null,
+        level: level,
+        receivedAt: receivedAt,
+        isSimulated: true,
+      ),
+    );
+  }
+
+  Future<void> dispose() async {
+    await connection.close();
+    await readings.close();
+  }
+}
 
 class _RecordingVoiceFeedback implements VoiceFeedbackPort {
   final List<String> spoken = <String>[];
@@ -51,6 +86,200 @@ void main() {
     controller.dispose();
     await source.dispose();
   });
+
+  testWidgets(
+    'reading closure invalidates a fresh reading and stays unavailable on reconnect',
+    (tester) async {
+      final streams = _ControllableTelemetrySource();
+      final engine = FakeSpeechEngine();
+      final voiceService = VoiceFeedbackService(engine: engine);
+      final alerts = ObstacleAlertController.withSharedVoice(
+        telemetryPort: streams,
+        voiceService: voiceService,
+        clock: () => now,
+      );
+      try {
+        var notifications = 0;
+        alerts.addListener(() => notifications++);
+        await voiceService.enqueue(
+          'Hold speech',
+          priority: VoicePriority.safety,
+        );
+        streams.connection.add(true);
+        await tester.pump();
+        streams.emit(ObstacleWarningLevel.clear, now);
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.clear);
+
+        unawaited(streams.readings.close());
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.unknown);
+        expect(alerts.state.isConnected, isTrue);
+        expect(alerts.state.latestValidReading, isNull);
+        expect(
+          alerts.state.unknownReason,
+          ObstacleUnknownReason.readingsUnavailable,
+        );
+        expect(
+          voiceService.pendingUtterances.single.text,
+          startsWith('Obstacle telemetry unavailable.'),
+        );
+
+        final notificationsAfterClose = notifications;
+        await tester.pump(const Duration(seconds: 3));
+        expect(notifications, notificationsAfterClose);
+        expect(voiceService.pendingCount, 1);
+
+        streams.connection.add(false);
+        await tester.pump();
+        expect(
+          voiceService.pendingUtterances.single.text,
+          startsWith('Glasses disconnected.'),
+        );
+        streams.connection.add(true);
+        await tester.pump();
+        expect(
+          alerts.state.unknownReason,
+          ObstacleUnknownReason.readingsUnavailable,
+        );
+        expect(voiceService.pendingCount, 0);
+      } finally {
+        alerts.dispose();
+        voiceService.dispose();
+        await streams.dispose();
+      }
+    },
+  );
+
+  testWidgets('connection closure disconnects and ignores surviving readings', (
+    tester,
+  ) async {
+    final streams = _ControllableTelemetrySource();
+    final replacement = _ControllableTelemetrySource();
+    final alerts = ObstacleAlertController(
+      telemetryPort: streams,
+      voiceFeedback: voice,
+      clock: () => now,
+    );
+    final replacementAlerts = ObstacleAlertController(
+      telemetryPort: replacement,
+      clock: () => now,
+    );
+    try {
+      streams.connection.add(true);
+      await tester.pump();
+      streams.emit(ObstacleWarningLevel.clear, now);
+      await tester.pump();
+      unawaited(streams.connection.close());
+      await tester.pump();
+
+      expect(alerts.state.status, ObstacleAlertStatus.disconnected);
+      expect(alerts.state.isConnected, isFalse);
+      streams.emit(ObstacleWarningLevel.clear, now);
+      await tester.pump(const Duration(seconds: 3));
+      expect(alerts.state.status, ObstacleAlertStatus.disconnected);
+      expect(alerts.state.latestValidReading, isNull);
+      expect(voice.spoken, [
+        'Glasses disconnected. Obstacle telemetry unavailable. Simulated telemetry.',
+      ]);
+
+      replacement.connection.add(true);
+      await tester.pump();
+      expect(
+        replacementAlerts.state.unknownReason,
+        ObstacleUnknownReason.awaitingReading,
+      );
+      replacement.emit(ObstacleWarningLevel.caution, now);
+      await tester.pump();
+      expect(replacementAlerts.state.status, ObstacleAlertStatus.caution);
+
+      alerts.dispose();
+      unawaited(streams.readings.close());
+      await tester.pump();
+      expect(voice.spoken, hasLength(1));
+    } finally {
+      alerts.dispose();
+      replacementAlerts.dispose();
+      await streams.dispose();
+      await replacement.dispose();
+    }
+  });
+
+  testWidgets(
+    'reading errors block delayed clear and preserve the loss warning',
+    (tester) async {
+      final streams = _ControllableTelemetrySource();
+      final voiceService = VoiceFeedbackService(engine: FakeSpeechEngine());
+      final alerts = ObstacleAlertController.withSharedVoice(
+        telemetryPort: streams,
+        voiceService: voiceService,
+        clock: () => now,
+      );
+      try {
+        await voiceService.enqueue(
+          'Hold speech',
+          priority: VoicePriority.safety,
+        );
+        final connectedAt = now;
+        streams.connection.add(true);
+        await tester.pump();
+        now = connectedAt.add(const Duration(seconds: 1));
+        streams.emit(ObstacleWarningLevel.danger, now);
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.danger);
+
+        now = connectedAt.add(const Duration(seconds: 2));
+        final errorAt = now;
+        streams.readings.addError(StateError('reading error'));
+        await tester.pump();
+        expect(
+          alerts.state.unknownReason,
+          ObstacleUnknownReason.invalidReading,
+        );
+        expect(alerts.state.isConnected, isTrue);
+        final lossNotice = voiceService.pendingUtterances.single;
+        expect(lossNotice.text, startsWith('Invalid sensor reading received.'));
+
+        now = connectedAt.add(const Duration(milliseconds: 1400));
+        streams.readings.addError(
+          StateError('reading error after clock moved back'),
+        );
+        await tester.pump();
+
+        now = connectedAt.add(const Duration(milliseconds: 2100));
+        streams.emit(
+          ObstacleWarningLevel.clear,
+          connectedAt.add(const Duration(milliseconds: 1500)),
+        );
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.unknown);
+        expect(voiceService.pendingUtterances.single, same(lossNotice));
+
+        now = connectedAt.add(const Duration(milliseconds: 2200));
+        streams.emit(ObstacleWarningLevel.clear, errorAt);
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.clear);
+        expect(voiceService.pendingCount, 0);
+
+        streams.connection.add(false);
+        await tester.pump();
+        now = connectedAt.add(const Duration(milliseconds: 1600));
+        streams.connection.add(true);
+        await tester.pump();
+        expect(
+          alerts.state.unknownReason,
+          ObstacleUnknownReason.awaitingReading,
+        );
+        streams.emit(ObstacleWarningLevel.clear, now);
+        await tester.pump();
+        expect(alerts.state.status, ObstacleAlertStatus.clear);
+      } finally {
+        alerts.dispose();
+        voiceService.dispose();
+        await streams.dispose();
+      }
+    },
+  );
 
   test('starts disconnected without claiming path is clear', () {
     expect(controller.state.status, ObstacleAlertStatus.disconnected);
@@ -115,7 +344,7 @@ void main() {
 
       expect(controller.state.status, ObstacleAlertStatus.clear);
       expect(controller.state.latestValidReading?.distanceMeters, 3.0);
-      expect(controller.state.summaryMessage, 'Path clear ahead (3.0 m).');
+      expect(controller.state.summaryMessage, 'Sensor reading 3.0 m.');
     },
   );
 

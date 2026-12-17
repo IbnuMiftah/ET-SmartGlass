@@ -125,9 +125,12 @@ class FakeSpeechEngine implements SpeechEngine {
   @override
   Future<void> stop() {
     _stopCount++;
+    final active = _activeText;
     _activeText = null;
 
     if (_stopErrors.isNotEmpty) {
+      // This fake silences playback even when its stop call reports an error.
+      if (active != null) completeCall(_callTexts.lastIndexOf(active));
       final scheduled = _stopErrors.removeFirst();
       if (scheduled.synchronous) {
         throw scheduled.error;

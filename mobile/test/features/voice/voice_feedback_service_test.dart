@@ -1,8 +1,41 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
+
+class _ControlledStopEngine extends FakeSpeechEngine {
+  final _stops = <Completer<void>>[];
+  int _synchronousFailures = 0;
+  Object? synchronousStopError;
+
+  @override
+  int get stopCount => _stops.length + _synchronousFailures;
+
+  @override
+  Future<void> stop() {
+    final error = synchronousStopError;
+    if (error != null) {
+      synchronousStopError = null;
+      _synchronousFailures++;
+      throw error;
+    }
+    final stop = Completer<void>();
+    _stops.add(stop);
+    return stop.future;
+  }
+
+  Future<void> completeStop(int index) async {
+    await super.stop();
+    _stops[index].complete();
+  }
+
+  void failStop(int index, Object error) {
+    _stops[index].completeError(error);
+  }
+}
 
 void main() {
   group('VoiceUtterance & VoicePriority', () {
@@ -113,6 +146,194 @@ void main() {
         expect(service.activeUtterance, isNull);
 
         service.dispose();
+      },
+    );
+
+    test(
+      'overlapping stops cancel queued work without releasing playback early',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        await service.speak('A');
+
+        final firstStop = service.stop();
+        await service.speak('B');
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingUtterances.single.text, 'B');
+
+        final secondStop = service.stop();
+        await service.speak('C');
+        expect(engine.stopCount, 1);
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingUtterances.single.text, 'C');
+
+        await engine.completeStop(0);
+        await Future.wait([firstStop, secondStop]);
+        expect(engine.attemptedTexts, ['A', 'C']);
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.activeUtterance?.text, 'C');
+      },
+    );
+
+    test(
+      'a listener can stop an active selection before it reaches the engine',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        Future<void>? stop;
+        service.addListener(() {
+          if (service.activeUtterance?.text == 'A') {
+            stop = service.stop();
+          }
+        });
+
+        await service.speak('A');
+        expect(engine.attemptedTexts, isEmpty);
+        expect(engine.stopCount, 1);
+
+        await service.speak('B');
+        expect(engine.attemptedTexts, isEmpty);
+        await engine.completeStop(0);
+        await stop!;
+        expect(engine.attemptedTexts, ['B']);
+      },
+    );
+
+    test(
+      'a listener can preempt an active selection before it reaches the engine',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        Future<void>? preemption;
+        service.addListener(() {
+          if (service.activeUtterance?.text == 'A') {
+            preemption = service.enqueue(
+              'Warning',
+              priority: VoicePriority.safety,
+            );
+          }
+        });
+
+        await service.speak('A');
+        expect(engine.attemptedTexts, isEmpty);
+        expect(engine.stopCount, 1);
+        await engine.completeStop(0);
+        await preemption!;
+        expect(engine.attemptedTexts, ['Warning']);
+      },
+    );
+
+    test(
+      'dispose coalesces with preemption and blocks queued work after stop',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        await service.speak('A');
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        service.dispose();
+
+        expect(engine.stopCount, 1);
+        await engine.completeStop(0);
+        await preemption;
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(engine.attemptedTexts, ['A']);
+        expect(service.pendingCount, 0);
+        expect(service.activeUtterance, isNull);
+      },
+    );
+
+    for (final synchronous in [false, true]) {
+      test(
+        'keeps a warning queued after stop fails (synchronous: $synchronous)',
+        () async {
+          final engine = _ControlledStopEngine();
+          final service = VoiceFeedbackService(engine: engine);
+          addTearDown(service.dispose);
+          final failure = StateError('playback continues');
+          Object? observedError;
+          service.addListener(() => observedError = service.lastError);
+          await service.speak('Scene');
+          if (synchronous) engine.synchronousStopError = failure;
+
+          final preemption = service.enqueue(
+            'Warning',
+            priority: VoicePriority.safety,
+          );
+          if (!synchronous) engine.failStop(0, failure);
+          await preemption;
+
+          expect(observedError, same(failure));
+          expect(engine.activeText, 'Scene');
+          expect(service.activeUtterance?.text, 'Scene');
+          expect(service.pendingUtterances.single.text, 'Warning');
+          expect(engine.attemptedTexts, ['Scene']);
+
+          engine.completeCall(0);
+          await pumpEventQueue();
+          expect(engine.attemptedTexts, ['Scene', 'Warning']);
+          expect(service.activeUtterance?.text, 'Warning');
+        },
+      );
+    }
+
+    test(
+      'a higher-priority request retries an unsuccessful explicit stop',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        addTearDown(service.dispose);
+        await service.speak('Scene');
+
+        final stop = service.stop();
+        engine.failStop(0, StateError('playback continues'));
+        await stop;
+        await service.speak('Other scene');
+        expect(engine.attemptedTexts, ['Scene']);
+
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        expect(engine.stopCount, 2);
+        expect(engine.attemptedTexts, ['Scene']);
+        await engine.completeStop(1);
+        await preemption;
+        expect(engine.attemptedTexts, ['Scene', 'Warning']);
+
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.activeUtterance?.text, 'Warning');
+      },
+    );
+
+    test(
+      'disposing after a failed interruption drops the pending warning',
+      () async {
+        final engine = _ControlledStopEngine();
+        final service = VoiceFeedbackService(engine: engine);
+        await service.speak('Scene');
+        final preemption = service.enqueue(
+          'Warning',
+          priority: VoicePriority.safety,
+        );
+        engine.failStop(0, StateError('playback continues'));
+        await preemption;
+
+        service.dispose();
+        engine.failStop(1, StateError('playback still continues'));
+        engine.completeCall(0);
+        await pumpEventQueue();
+        expect(service.pendingCount, 0);
+        expect(service.isSpeaking, isFalse);
+        expect(engine.attemptedTexts, ['Scene']);
       },
     );
 
@@ -372,6 +593,88 @@ void main() {
         expect(engine.spokenTexts, ['Active', 'Active 2']);
       },
     );
+
+    test(
+      'reports accepted queue changes, including replacements at capacity',
+      () async {
+        final engine = FakeSpeechEngine();
+        final service = VoiceFeedbackService(engine: engine, maxQueueLength: 1);
+        addTearDown(service.dispose);
+        final pendingSnapshots = <List<String>>[];
+        service.addListener(() {
+          pendingSnapshots.add(
+            service.pendingUtterances.map((u) => u.text).toList(),
+          );
+        });
+
+        await service.enqueue('A', priority: VoicePriority.safety);
+        expect(pendingSnapshots, [<String>[]]);
+        await service.enqueue('B', priority: VoicePriority.safety);
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+        ]);
+        await service.enqueue(
+          'C',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle',
+        );
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+        ]);
+        await service.enqueue(
+          'Updated C',
+          priority: VoicePriority.safety,
+          sourceKey: 'obstacle',
+        );
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+          ['Updated C'],
+        ]);
+
+        await service.speak('Rejected lower priority');
+        await service.speak('  ');
+        expect(pendingSnapshots, [
+          [],
+          ['B'],
+          ['C'],
+          ['Updated C'],
+        ]);
+        expect(engine.attemptedTexts, ['A']);
+      },
+    );
+
+    for (final cancel in [false, true]) {
+      test(
+        'listener can act on a newly pending utterance (cancel: $cancel)',
+        () async {
+          final engine = _ControlledStopEngine();
+          final service = VoiceFeedbackService(engine: engine);
+          addTearDown(service.dispose);
+          Future<void>? interruption;
+          service.addListener(() {
+            if (service.pendingUtterances.any((u) => u.text == 'B')) {
+              interruption = cancel
+                  ? service.stop()
+                  : service.enqueue('Warning', priority: VoicePriority.safety);
+            }
+          });
+
+          await service.speak('A');
+          await service.speak('B');
+          expect(engine.stopCount, 1);
+          expect(engine.attemptedTexts, ['A']);
+          await engine.completeStop(0);
+          await interruption!;
+          expect(engine.attemptedTexts, cancel ? ['A'] : ['A', 'Warning']);
+          expect(service.pendingCount, 0);
+        },
+      );
+    }
 
     test(
       'cancelPendingBySource enforces source, priority, notification, and dispose guards',

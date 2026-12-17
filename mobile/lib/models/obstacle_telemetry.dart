@@ -3,7 +3,12 @@
 enum ObstacleWarningLevel { clear, caution, danger }
 
 /// Reason why obstacle alert telemetry is currently unknown while connected.
-enum ObstacleUnknownReason { awaitingReading, staleReading, invalidReading }
+enum ObstacleUnknownReason {
+  awaitingReading,
+  staleReading,
+  invalidReading,
+  readingsUnavailable,
+}
 
 /// Overall UI/audio state for mobile obstacle alert telemetry.
 enum ObstacleAlertStatus { disconnected, unknown, clear, caution, danger }
@@ -101,7 +106,7 @@ class ObstacleAlertState {
   }
 
   /// Human-readable status text for screen display.
-  /// Never reports the path as clear unless [status] is [ObstacleAlertStatus.clear].
+  /// Reports the observed sensor status within its detection range.
   String get summaryMessage {
     final distanceText = _formattedDistance();
     switch (status) {
@@ -115,12 +120,14 @@ class ObstacleAlertState {
             'Sensor reading expired. Path status unknown.',
           ObstacleUnknownReason.invalidReading =>
             'Invalid sensor reading received. Path status unknown.',
+          ObstacleUnknownReason.readingsUnavailable =>
+            'Obstacle telemetry unavailable. Path status unknown.',
           null => 'Obstacle sensor status unknown.',
         };
       case ObstacleAlertStatus.clear:
         return distanceText != null
-            ? 'Path clear ahead ($distanceText).'
-            : 'Path clear ahead.';
+            ? 'Sensor reading $distanceText.'
+            : 'The sensor reports no proximity warning.';
       case ObstacleAlertStatus.caution:
         return distanceText != null
             ? 'Caution: obstacle detected $distanceText ahead.'
@@ -133,9 +140,18 @@ class ObstacleAlertState {
   }
 
   /// Concise announcement for TalkBack live regions and [VoiceFeedbackPort].
-  String get semanticAnnouncement => isSimulatedSource
-      ? '$summaryMessage Simulated telemetry.'
-      : summaryMessage;
+  String get semanticAnnouncement {
+    if (status == ObstacleAlertStatus.clear) {
+      final prefix = isSimulatedSource ? 'Simulated telemetry. ' : '';
+      final distanceText = _formattedDistance();
+      return distanceText == null
+          ? '${prefix}No proximity warning.'
+          : '${prefix}No proximity warning. Sensor reading $distanceText.';
+    }
+    return isSimulatedSource
+        ? '$summaryMessage Simulated telemetry.'
+        : summaryMessage;
+  }
 
   String? _formattedDistance() {
     final distance = latestValidReading?.distanceMeters;
