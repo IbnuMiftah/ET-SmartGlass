@@ -10,10 +10,12 @@ import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
 import 'package:et_smartglass/widgets/result_card.dart';
+import 'package:et_smartglass/features/voice/widgets/result_speech_actions.dart';
 
 class ReadScreen extends StatefulWidget {
   final DatabaseService? databaseService;
   final CameraImageSource? glassesCamera;
+  final VoiceFeedbackPort? voiceFeedback;
   final Future<File?> Function(ImageSource)? imagePicker;
   final Future<ReadResponse> Function(ValidatedImageFile)? ocrRecognizer;
 
@@ -21,6 +23,7 @@ class ReadScreen extends StatefulWidget {
     super.key,
     this.databaseService,
     this.glassesCamera,
+    this.voiceFeedback,
     this.imagePicker,
     this.ocrRecognizer,
   });
@@ -154,6 +157,9 @@ class _ReadScreenState extends State<ReadScreen> {
           result: response.extractedText,
         );
         if (!mounted) return;
+        if (!MediaQuery.accessibleNavigationOf(context)) {
+          unawaited(widget.voiceFeedback?.speak(response.extractedText));
+        }
         setState(() {
           _extractedText = response.extractedText;
           _loading = false;
@@ -247,6 +253,11 @@ class _ReadScreenState extends State<ReadScreen> {
               const SizedBox(height: 24),
               if (_extractedText != null)
                 ResultCard(text: _extractedText!, type: 'read'),
+              if (_extractedText != null && widget.voiceFeedback != null)
+                ResultSpeechActions(
+                  voice: widget.voiceFeedback!,
+                  text: _extractedText!,
+                ),
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),

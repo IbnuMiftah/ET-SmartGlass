@@ -12,11 +12,13 @@ import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
 import 'package:et_smartglass/widgets/result_card.dart';
+import 'package:et_smartglass/features/voice/widgets/result_speech_actions.dart';
 
 class DescribeScreen extends StatefulWidget {
   final ApiService? apiService;
   final DatabaseService? databaseService;
   final CameraImageSource? glassesCamera;
+  final VoiceFeedbackPort? voiceFeedback;
   final Future<File?> Function(ImageSource)? imagePicker;
 
   const DescribeScreen({
@@ -24,6 +26,7 @@ class DescribeScreen extends StatefulWidget {
     this.apiService,
     this.databaseService,
     this.glassesCamera,
+    this.voiceFeedback,
     this.imagePicker,
   });
 
@@ -145,6 +148,9 @@ class _DescribeScreenState extends State<DescribeScreen> {
       final description = result.data!.description;
       await _db.insertHistoryIfEnabled(type: 'describe', result: description);
       if (!mounted) return;
+      if (!MediaQuery.accessibleNavigationOf(context)) {
+        unawaited(widget.voiceFeedback?.speak(description));
+      }
       setState(() {
         _result = description;
         _loading = false;
@@ -274,6 +280,11 @@ class _DescribeScreenState extends State<DescribeScreen> {
               ],
               const SizedBox(height: 24),
               if (_result != null) ResultCard(text: _result!, type: 'describe'),
+              if (_result != null && widget.voiceFeedback != null)
+                ResultSpeechActions(
+                  voice: widget.voiceFeedback!,
+                  text: _result!,
+                ),
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),

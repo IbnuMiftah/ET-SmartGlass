@@ -13,12 +13,16 @@ import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
+import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
+import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
 
 GoRouter createAppRouter({
   ApiService? apiService,
   DatabaseService? databaseService,
   ValueNotifier<bool>? highContrastNotifier,
   CameraImageSource? glassesCamera,
+  VoiceFeedbackService? voice,
+  ManagedVoiceInput? voiceInput,
 }) {
   return GoRouter(
     initialLocation: RouteConstants.home,
@@ -26,7 +30,11 @@ GoRouter createAppRouter({
     routes: [
       GoRoute(
         path: RouteConstants.home,
-        builder: (_, _) => HomeScreen(apiService: apiService),
+        builder: (_, _) => HomeScreen(
+          apiService: apiService,
+          voiceFeedback: voice,
+          voiceInput: voiceInput,
+        ),
       ),
       GoRoute(
         path: RouteConstants.describe,
@@ -34,6 +42,7 @@ GoRouter createAppRouter({
           apiService: apiService,
           databaseService: databaseService,
           glassesCamera: glassesCamera,
+          voiceFeedback: voice,
         ),
       ),
       GoRoute(
@@ -42,6 +51,8 @@ GoRouter createAppRouter({
           apiService: apiService,
           databaseService: databaseService,
           glassesCamera: glassesCamera,
+          voiceFeedback: voice,
+          voiceInput: voiceInput,
         ),
       ),
       GoRoute(
@@ -49,6 +60,7 @@ GoRouter createAppRouter({
         builder: (_, _) => ReadScreen(
           databaseService: databaseService,
           glassesCamera: glassesCamera,
+          voiceFeedback: voice,
         ),
       ),
       GoRoute(
