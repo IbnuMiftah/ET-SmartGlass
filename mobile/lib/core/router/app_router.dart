@@ -11,6 +11,7 @@ import 'package:et_smartglass/features/bluetooth/screens/bluetooth_screen.dart';
 import 'package:et_smartglass/features/camera/screens/camera_screen.dart';
 import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
+import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
@@ -23,6 +24,7 @@ GoRouter createAppRouter({
   CameraImageSource? glassesCamera,
   VoiceFeedbackService? voice,
   ManagedVoiceInput? voiceInput,
+  WalkingNavigationController Function()? createNavigationController,
 }) {
   return GoRouter(
     initialLocation: RouteConstants.home,
@@ -69,7 +71,8 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.navigation,
-        builder: (_, _) => const NavigationScreen(),
+        builder: (_, _) =>
+            NavigationScreen(createController: createNavigationController),
       ),
       GoRoute(
         path: RouteConstants.bluetooth,

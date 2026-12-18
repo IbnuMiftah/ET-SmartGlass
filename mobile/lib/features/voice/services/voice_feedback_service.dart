@@ -26,8 +26,8 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final DateTime Function() _clock;
   final List<_PendingEntry> _pending = <_PendingEntry>[];
 
-  VoiceUtterance? _activeUtterance;
-  VoiceUtterance? _playingUtterance;
+  _PendingEntry? _activeEntry;
+  _PendingEntry? _playingEntry;
   int _generation = 0;
   int _nextId = 0;
   Future<void>? _stopInProgress;
@@ -49,9 +49,11 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   }
 
   /// Utterance currently playing on [_engine], or `null` when idle.
-  VoiceUtterance? get activeUtterance =>
-      _activeUtterance ??
-      (_disposed || _stopInProgress != null ? null : _playingUtterance);
+  VoiceUtterance? get activeUtterance => _currentEntry?.utterance;
+
+  _PendingEntry? get _currentEntry =>
+      _activeEntry ??
+      (_disposed || _stopInProgress != null ? null : _playingEntry);
 
   /// Snapshot of waiting utterances ordered by priority then FIFO arrival.
   List<VoiceUtterance> get pendingUtterances =>
@@ -106,7 +108,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final shouldPreempt =
         active != null &&
         priority.outranks(active.priority) &&
-        (_activeUtterance != null ||
+        (_activeEntry != null ||
             _pending.isEmpty ||
             priority.outranks(_pending.first.utterance.priority));
 
@@ -114,7 +116,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
     if (shouldPreempt) {
       _generation++;
-      _activeUtterance = null;
+      _activeEntry = null;
       final stop = _beginStop();
       notifyListeners();
       await stop;
@@ -131,7 +133,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final changed = activeUtterance != null || _pending.isNotEmpty;
     _pending.clear();
     _generation++;
-    _activeUtterance = null;
+    _activeEntry = null;
     final stop = _beginStop();
     if (changed) {
       notifyListeners();
@@ -145,7 +147,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     _disposed = true;
     _pending.clear();
     _generation++;
-    _activeUtterance = null;
+    _activeEntry = null;
     unawaited(_beginStop());
     super.dispose();
   }
@@ -157,15 +159,37 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     final normalizedKey = _normalizeSourceKey(sourceKey);
     if (normalizedKey == null) return false;
 
-    final initialLength = _pending.length;
-    _pending.removeWhere(
-      (item) => _matchesSource(item, normalizedKey, priority),
-    );
-    if (_pending.length == initialLength) {
-      return false;
-    }
+    if (!_removePending(normalizedKey, priority)) return false;
     notifyListeners();
     return true;
+  }
+
+  /// Cancels waiting and active speech from one source without stopping other
+  /// sources. A matching active utterance uses the shared engine stop barrier.
+  Future<void> cancelBySource(
+    String sourceKey, {
+    VoicePriority? priority,
+  }) async {
+    if (_disposed) return;
+    final normalizedKey = _normalizeSourceKey(sourceKey);
+    if (normalizedKey == null) return;
+    final removed = _removePending(normalizedKey, priority);
+    final current = _currentEntry;
+    if (current != null && _matchesSource(current, normalizedKey, priority)) {
+      _generation++;
+      _activeEntry = null;
+      final stop = _beginStop();
+      notifyListeners();
+      await stop;
+    } else if (removed) {
+      notifyListeners();
+    }
+  }
+
+  bool _removePending(String sourceKey, VoicePriority? priority) {
+    final initialLength = _pending.length;
+    _pending.removeWhere((item) => _matchesSource(item, sourceKey, priority));
+    return _pending.length != initialLength;
   }
 
   /// Refreshes the first pending utterance matching [sourceKey] (and
@@ -262,34 +286,34 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   bool _pump() {
     if (_disposed ||
         _stopInProgress != null ||
-        _activeUtterance != null ||
-        _playingUtterance != null ||
+        _activeEntry != null ||
+        _playingEntry != null ||
         _pending.isEmpty) {
       return false;
     }
 
-    final next = _pending.removeAt(0).utterance;
+    final next = _pending.removeAt(0);
     final gen = ++_generation;
-    _activeUtterance = next;
+    _activeEntry = next;
     notifyListeners();
-    if (!_disposed && gen == _generation && identical(_activeUtterance, next)) {
+    if (!_disposed && gen == _generation && identical(_activeEntry, next)) {
       unawaited(_runUtterance(next, gen));
     }
     return true;
   }
 
-  Future<void> _runUtterance(VoiceUtterance utterance, int gen) async {
-    _playingUtterance = utterance;
+  Future<void> _runUtterance(_PendingEntry entry, int gen) async {
+    _playingEntry = entry;
     try {
-      await _engine.speak(utterance.text);
+      await _engine.speak(entry.utterance.text);
     } catch (error) {
       _lastError = error;
       debugPrint('VoiceFeedbackService speech error: $error');
     } finally {
-      if (identical(_playingUtterance, utterance)) {
-        _playingUtterance = null;
+      if (identical(_playingEntry, entry)) {
+        _playingEntry = null;
         if (!_disposed && _stopInProgress == null) {
-          if (gen == _generation) _activeUtterance = null;
+          if (gen == _generation) _activeEntry = null;
           notifyListeners();
           _pump();
         }
@@ -311,7 +335,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     var failed = false;
     try {
       await Future<void>.sync(_engine.stop);
-      _playingUtterance = null;
+      _playingEntry = null;
     } catch (error) {
       failed = true;
       _lastError = error;

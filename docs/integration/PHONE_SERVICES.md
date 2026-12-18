@@ -28,3 +28,30 @@ packs, offline dictation, TalkBack with app playback, Bluetooth earbuds and
 interruption on Android. OCR uses its existing Latin-script model. Scene
 descriptions still use the existing online API. Fresh offline scene
 description requires on-device inference from the AI owners.
+
+## Pedestrian routes
+
+Configure an HTTPS Valhalla `/route` endpoint that covers the test area with
+`--dart-define=PEDESTRIAN_ROUTE_URL=<endpoint>`. The app submits the current
+location and entered destination to that provider when starting guidance,
+with pedestrian costing. Check local walking coverage and applicable usage
+limits with the provider. Valhalla accepts explicit pedestrian costing and can
+run with regional OpenStreetMap extracts, which makes the same client usable
+against a campus or regional self-hosted service and a suitably provisioned
+provider. Coverage near the Ethiopian test route remains to be checked.
+Provision the service with the relevant walking network and expose its route
+endpoint through HTTPS before device testing. No default service or account is
+configured.
+
+From `mobile/`, run `flutter test test/features/navigation/walking_navigation_test.dart`.
+It replaces GPS and routing with local fixtures, verifies the Valhalla request
+contract, and replays a turn, location degradation and recovery without any
+provider account.
+
+The route stays in memory so live GPS can continue step progression after a
+network loss. Starting a new route requires a provider response. Guidance
+pauses when fixes are stale, inaccurate, unavailable or off the active step,
+stops obsolete spoken maneuvers, and announces that guidance paused once. It resumes on a trustworthy fix back on the
+route. The 25 m accuracy, 45 m off-route and 14 m maneuver proximity values
+are prototype settings for supervised field evaluation. A route and GPS fix
+do not establish crossing or path safety.

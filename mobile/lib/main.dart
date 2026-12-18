@@ -6,6 +6,9 @@ import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/camera/services/glasses_snapshot_client.dart';
+import 'features/navigation/services/phone_walking_location.dart';
+import 'features/navigation/services/valhalla_pedestrian_routes.dart';
+import 'features/navigation/services/walking_navigation_controller.dart';
 import 'features/voice/services/android_speech_engine.dart';
 import 'features/voice/services/speech_input_service.dart';
 import 'features/voice/services/voice_feedback_service.dart';
@@ -41,6 +44,23 @@ Future<void> main() async {
       : null;
   final voiceInput = Platform.isAndroid ? SpeechInputService() : null;
 
+  const routingUrl = String.fromEnvironment('PEDESTRIAN_ROUTE_URL');
+  WalkingNavigationController Function()? createNavigationController;
+  if (routingUrl.isNotEmpty && Platform.isAndroid) {
+    try {
+      final routes = ValhallaPedestrianRoutes(Uri.parse(routingUrl));
+      createNavigationController = () => WalkingNavigationController(
+        location: const PhoneWalkingLocation(),
+        routes: routes,
+        voice: voice,
+      );
+    } on FormatException catch (error) {
+      debugPrint('Invalid pedestrian route URL: ${error.message}');
+    } on ArgumentError catch (error) {
+      debugPrint('Invalid pedestrian route URL: ${error.message}');
+    }
+  }
+
   runApp(
     ETSmartGlassApp(
       highContrastNotifier: highContrastNotifier,
@@ -49,6 +69,7 @@ Future<void> main() async {
         glassesCamera: glassesCamera,
         voice: voice,
         voiceInput: voiceInput,
+        createNavigationController: createNavigationController,
       ),
     ),
   );
