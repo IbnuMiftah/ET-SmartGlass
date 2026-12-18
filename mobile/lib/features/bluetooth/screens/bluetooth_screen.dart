@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
+import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
 import 'package:et_smartglass/features/bluetooth/widgets/obstacle_alert_banner.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
@@ -10,8 +11,9 @@ import 'package:et_smartglass/models/obstacle_telemetry.dart';
 /// Displays offline obstacle alert telemetry state without requiring internet.
 class BluetoothScreen extends StatefulWidget {
   final ObstacleAlertController? controller;
+  final GlassesBleController? ble;
 
-  const BluetoothScreen({super.key, this.controller});
+  const BluetoothScreen({super.key, this.controller, this.ble});
 
   @override
   State<BluetoothScreen> createState() => _BluetoothScreenState();
@@ -85,6 +87,10 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                 children: [
                   _ConnectionStatusCard(state: state),
                   const SizedBox(height: 16),
+                  if (widget.ble case final ble?) ...[
+                    _GlassesConnectionControls(ble: ble),
+                    const SizedBox(height: 16),
+                  ],
                   ObstacleAlertBanner(state: state),
                   const SizedBox(height: 16),
                   Card(
@@ -153,6 +159,48 @@ class _ConnectionStatusCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _GlassesConnectionControls extends StatelessWidget {
+  final GlassesBleController ble;
+
+  const _GlassesConnectionControls({required this.ble});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ble,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(liveRegion: true, child: Text(ble.message)),
+          if (ble.selected == null) ...[
+            OutlinedButton(
+              onPressed: ble.phase == GlassesBlePhase.scanning
+                  ? null
+                  : ble.discover,
+              child: const Text('Find nearby glasses'),
+            ),
+            for (final peer in ble.peers)
+              OutlinedButton(
+                onPressed: () => ble.connect(peer),
+                child: Text(
+                  'Connect to ${peer.name.isEmpty ? peer.id : peer.name}',
+                ),
+              ),
+          ] else
+            OutlinedButton(
+              onPressed: ble.disconnect,
+              child: const Text('Disconnect glasses'),
+            ),
+          if (ble.health?.batteryPercent case final battery?)
+            Text('Glasses battery $battery%'),
+          if (ble.health?.reportedStatus case final status?)
+            Text('Glasses status $status'),
+        ],
       ),
     );
   }

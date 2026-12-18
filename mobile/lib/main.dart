@@ -1,10 +1,15 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
 import 'core/theme/app_theme.dart';
+import 'features/bluetooth/services/android_glasses_ble_transport.dart';
+import 'features/bluetooth/services/glasses_ble_controller.dart';
+import 'features/bluetooth/services/glasses_ble_profile.dart';
+import 'features/bluetooth/services/obstacle_alert_controller.dart';
 import 'features/camera/services/glasses_snapshot_client.dart';
 import 'features/navigation/services/phone_walking_location.dart';
 import 'features/navigation/services/valhalla_pedestrian_routes.dart';
@@ -23,9 +28,10 @@ Future<void> main() async {
     debugPrint('Startup preference load skipped: $e');
   }
 
+  final android = !kIsWeb && Platform.isAndroid;
   const cameraUrl = String.fromEnvironment('GLASSES_SNAPSHOT_URL');
   GlassesSnapshotClient? glassesCamera;
-  if (cameraUrl.isNotEmpty) {
+  if (!kIsWeb && cameraUrl.isNotEmpty) {
     try {
       glassesCamera = GlassesSnapshotClient(Uri.parse(cameraUrl));
     } on FormatException catch (error) {
@@ -35,18 +41,18 @@ Future<void> main() async {
     }
   }
 
-  final voice = Platform.isAndroid
+  final voice = android
       ? VoiceFeedbackService(
           engine: AndroidSpeechEngine(
             readPreference: DatabaseService.instance.getPreference,
           ),
         )
       : null;
-  final voiceInput = Platform.isAndroid ? SpeechInputService() : null;
+  final voiceInput = android ? SpeechInputService() : null;
 
   const routingUrl = String.fromEnvironment('PEDESTRIAN_ROUTE_URL');
   WalkingNavigationController Function()? createNavigationController;
-  if (routingUrl.isNotEmpty && Platform.isAndroid) {
+  if (routingUrl.isNotEmpty && android) {
     try {
       final routes = ValhallaPedestrianRoutes(Uri.parse(routingUrl));
       createNavigationController = () => WalkingNavigationController(
@@ -61,6 +67,28 @@ Future<void> main() async {
     }
   }
 
+  const bleDefinition = String.fromEnvironment('GLASSES_BLE_PROFILE');
+  GlassesBleController? glassesBle;
+  ObstacleAlertController? obstacleAlerts;
+  if (bleDefinition.isNotEmpty && android) {
+    try {
+      final profile = GlassesBleProfile.fromJson(bleDefinition);
+      glassesBle = GlassesBleController(
+        transport: AndroidGlassesBleTransport(profile),
+        voice: voice,
+        profile: profile,
+      );
+      obstacleAlerts = voice == null
+          ? ObstacleAlertController(telemetryPort: glassesBle)
+          : ObstacleAlertController.withSharedVoice(
+              telemetryPort: glassesBle,
+              voiceService: voice,
+            );
+    } on FormatException catch (error) {
+      debugPrint('Invalid glasses BLE profile: ${error.message}');
+    }
+  }
+
   runApp(
     ETSmartGlassApp(
       highContrastNotifier: highContrastNotifier,
@@ -70,6 +98,8 @@ Future<void> main() async {
         voice: voice,
         voiceInput: voiceInput,
         createNavigationController: createNavigationController,
+        glassesBle: glassesBle,
+        obstacleAlerts: obstacleAlerts,
       ),
     ),
   );
