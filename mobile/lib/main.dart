@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/camera/services/glasses_snapshot_client.dart';
+import 'features/voice/services/android_speech_engine.dart';
+import 'features/voice/services/speech_input_service.dart';
+import 'features/voice/services/voice_feedback_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,12 +32,23 @@ Future<void> main() async {
     }
   }
 
+  final voice = Platform.isAndroid
+      ? VoiceFeedbackService(
+          engine: AndroidSpeechEngine(
+            readPreference: DatabaseService.instance.getPreference,
+          ),
+        )
+      : null;
+  final voiceInput = Platform.isAndroid ? SpeechInputService() : null;
+
   runApp(
     ETSmartGlassApp(
       highContrastNotifier: highContrastNotifier,
       router: createAppRouter(
         highContrastNotifier: highContrastNotifier,
         glassesCamera: glassesCamera,
+        voice: voice,
+        voiceInput: voiceInput,
       ),
     ),
   );

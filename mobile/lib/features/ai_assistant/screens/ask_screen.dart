@@ -11,11 +11,15 @@ import 'package:et_smartglass/features/camera/services/glasses_capture.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 import 'package:et_smartglass/widgets/image_source_dialog.dart';
 import 'package:et_smartglass/widgets/result_card.dart';
+import 'package:et_smartglass/features/voice/widgets/result_speech_actions.dart';
+import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
 
 class AskScreen extends StatefulWidget {
   final ApiService? apiService;
   final DatabaseService? databaseService;
   final CameraImageSource? glassesCamera;
+  final VoiceFeedbackPort? voiceFeedback;
+  final ManagedVoiceInput? voiceInput;
   final Future<File?> Function(ImageSource)? imagePicker;
 
   const AskScreen({
@@ -23,6 +27,8 @@ class AskScreen extends StatefulWidget {
     this.apiService,
     this.databaseService,
     this.glassesCamera,
+    this.voiceFeedback,
+    this.voiceInput,
     this.imagePicker,
   });
 
@@ -39,6 +45,8 @@ class _AskScreenState extends State<AskScreen> {
   String? _result;
   String? _error;
   bool _loading = false;
+  bool _dictating = false;
+  int _dictationGeneration = 0;
   bool _capturingGlasses = false;
   CancelToken? _cancelToken;
   DateTime? _cooldownUntil;
@@ -58,6 +66,7 @@ class _AskScreenState extends State<AskScreen> {
 
   @override
   void dispose() {
+    if (_dictating) unawaited(widget.voiceInput?.cancel());
     unawaited(releaseGlassesImage(widget.glassesCamera, _ownedGlassesImage));
     _cancelToken?.cancel('Screen disposed');
     _questionController.removeListener(_onQuestionChanged);
@@ -70,7 +79,8 @@ class _AskScreenState extends State<AskScreen> {
     return _validatedImage != null &&
         trimmed.isNotEmpty &&
         trimmed.length <= AppConstants.maxQuestionLength &&
-        !_loading;
+        !_loading &&
+        !_dictating;
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -130,6 +140,42 @@ class _AskScreenState extends State<AskScreen> {
     });
   }
 
+  Future<void> _dictateQuestion() async {
+    final input = widget.voiceInput;
+    if (input == null || _loading) return;
+    final attempt = ++_dictationGeneration;
+    if (_dictating) {
+      await input.cancel();
+      if (mounted && attempt == _dictationGeneration) {
+        setState(() => _dictating = false);
+      }
+      return;
+    }
+    setState(() {
+      _dictating = true;
+      _error = null;
+    });
+    try {
+      await widget.voiceFeedback?.stop();
+      if (!mounted || attempt != _dictationGeneration) return;
+      final text = await input.listenForQuestion();
+      if (mounted &&
+          attempt == _dictationGeneration &&
+          text != null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _questionController.text = text;
+      }
+    } on VoiceInputException catch (error) {
+      if (mounted && attempt == _dictationGeneration) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted && attempt == _dictationGeneration) {
+        setState(() => _dictating = false);
+      }
+    }
+  }
+
   Future<void> _ask() async {
     final image = _validatedImage;
     final question = _questionController.text.trim();
@@ -185,6 +231,9 @@ class _AskScreenState extends State<AskScreen> {
         result: answer,
       );
       if (!mounted) return;
+      if (!MediaQuery.accessibleNavigationOf(context)) {
+        unawaited(widget.voiceFeedback?.speak(answer));
+      }
       setState(() {
         _result = answer;
         _loading = false;
@@ -291,6 +340,14 @@ class _AskScreenState extends State<AskScreen> {
                   textInputAction: TextInputAction.done,
                 ),
               ),
+              if (widget.voiceInput != null)
+                TextButton.icon(
+                  onPressed: _loading ? null : _dictateQuestion,
+                  icon: const Icon(Icons.mic),
+                  label: Text(
+                    _dictating ? 'Cancel listening' : 'Dictate question',
+                  ),
+                ),
               const SizedBox(height: 16),
               Semantics(
                 button: true,
@@ -316,6 +373,11 @@ class _AskScreenState extends State<AskScreen> {
               ],
               const SizedBox(height: 24),
               if (_result != null) ResultCard(text: _result!, type: 'ask'),
+              if (_result != null && widget.voiceFeedback != null)
+                ResultSpeechActions(
+                  voice: widget.voiceFeedback!,
+                  text: _result!,
+                ),
               if (_error != null) ResultCard(text: _error!, type: 'error'),
             ],
           ),
