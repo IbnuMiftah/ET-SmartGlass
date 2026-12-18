@@ -8,6 +8,8 @@ import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/ask_screen.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/describe_screen.dart';
 import 'package:et_smartglass/features/bluetooth/screens/bluetooth_screen.dart';
+import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
+import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
 import 'package:et_smartglass/features/camera/screens/camera_screen.dart';
 import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
@@ -25,6 +27,8 @@ GoRouter createAppRouter({
   VoiceFeedbackService? voice,
   ManagedVoiceInput? voiceInput,
   WalkingNavigationController Function()? createNavigationController,
+  GlassesBleController? glassesBle,
+  ObstacleAlertController? obstacleAlerts,
 }) {
   return GoRouter(
     initialLocation: RouteConstants.home,
@@ -76,7 +80,8 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.bluetooth,
-        builder: (_, _) => const BluetoothScreen(),
+        builder: (_, _) =>
+            BluetoothScreen(controller: obstacleAlerts, ble: glassesBle),
       ),
       GoRoute(
         path: RouteConstants.settings,
