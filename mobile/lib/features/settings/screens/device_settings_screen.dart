@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/features/camera/screens/camera_discovery_screen.dart';
+import 'package:et_smartglass/features/navigation/screens/route_readiness_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 import 'package:et_smartglass/features/settings/services/device_settings.dart';
 
@@ -146,6 +147,18 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
               onPressed: _saving ? null : () => _save(reset: true),
               child: const Text('Reset to build defaults'),
             ),
+            if (widget.runtime.settings.walkingEndpoint case final endpoint?)
+              OutlinedButton(
+                onPressed: _saving
+                    ? null
+                    : () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RouteReadinessScreen(endpoint: endpoint),
+                        ),
+                      ),
+                child: const Text('Check saved walking provider'),
+              ),
             if (_message case final message?)
               Semantics(liveRegion: true, child: Text(message)),
           ],

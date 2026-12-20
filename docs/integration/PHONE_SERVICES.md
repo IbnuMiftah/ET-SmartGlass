@@ -70,3 +70,36 @@ come from `GLASSES_SNAPSHOT_URL`, `GLASSES_SNAPSHOT_TIMEOUT_SECONDS`,
 `GLASSES_BLE_PROFILE` and `PEDESTRIAN_ROUTE_URL`. The camera timeout defaults to
 eight seconds. An invalid build option disables that option while other valid
 defaults still work. BLE field definitions are in [GATT bring-up](../bluetooth/GATT_BRINGUP.md).
+
+### Ethiopian campus readiness check
+
+Save an HTTPS Valhalla endpoint that has permission to route pedestrians in
+the test area. In **Device integration**, open **Check saved walking provider**.
+Review the displayed fixed Addis Ababa sample coordinates and provider. Allow
+that individual request, then run the check. A usable response confirms that
+the pedestrian route schema could be parsed and contains a walking segment
+whose route endpoints are within 100 m of the sample points. The result shows elapsed time
+and the UTF-8 request and decoded response body sizes. These sizes omit HTTP,
+TLS and transport overhead. The check neither accesses phone location nor
+chooses a provider. Opening its screen makes no request.
+
+Before supervised campus walking:
+
+1. Confirm coverage, route quota and usage terms for the selected provider.
+   Record the endpoint operator, map extract date and permitted usage.
+2. Walk the proposed route with a sighted reviewer. Confirm pedestrian
+   access, actual footpaths, crossings, construction and entry restrictions.
+   Choose an observation plan with Civil and keep ordinary mobility aids.
+3. Record phone model, GNSS accuracy, approximate cue timing, missed turns and
+   time/data cost for requesting a fresh route. Confirm navigation stops
+   speaking instructions on GPS loss or an off-route fix. Record mobile
+   data, Wi-Fi and offline behavior separately.
+4. Record whether the phone continues an already loaded route after data is
+   lost and recovers on a reliable fix. Test permissions denied and the
+   provider unavailable before retrying.
+5. Record only agreed measurements and keep actual routes or locations out of
+   shared logs. Mark simulated and deferred checks explicitly.
+
+No live provider or on-campus route was verified by the local fixture tests.
+Run `flutter test test/features/navigation/route_readiness_test.dart` from
+`mobile/` to repeat the sample request contract and opt-in checks offline.
