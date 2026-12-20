@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/features/bluetooth/widgets/obstacle_alert_banner.dart';
 import 'package:et_smartglass/features/development/glasses_simulator.dart';
+import 'package:et_smartglass/features/development/performance_screen.dart';
 
 class SimulatorScreen extends StatefulWidget {
   const SimulatorScreen({super.key});
@@ -56,7 +57,21 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Simulated glasses bench')),
+      appBar: AppBar(
+        title: const Text('Simulated glasses bench'),
+        actions: [
+          IconButton(
+            tooltip: 'Simulated performance',
+            icon: const Icon(Icons.speed),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) =>
+                    PerformanceScreen(metrics: _sim.metrics, simulated: true),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: Listenable.merge([_sim.ble, _sim.alerts, _sim.voice]),

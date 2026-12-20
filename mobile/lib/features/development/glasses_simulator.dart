@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:et_smartglass/core/services/performance_metrics.dart';
+
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
@@ -21,6 +23,7 @@ const _definition = '''
 /// Isolated development fixture using the production controllers and codecs.
 class GlassesSimulator {
   final _transport = _SimulatedBle();
+  final PerformanceMetrics metrics = PerformanceMetrics();
   final FakeSpeechEngine engine = FakeSpeechEngine();
   late final VoiceFeedbackService voice;
   late final GlassesBleController ble;
@@ -31,12 +34,13 @@ class GlassesSimulator {
   bool _disposed = false;
 
   GlassesSimulator({Duration retryDelay = const Duration(milliseconds: 400)}) {
-    voice = VoiceFeedbackService(engine: engine);
+    voice = VoiceFeedbackService(engine: engine, metrics: metrics);
     ble = GlassesBleController(
       transport: _transport,
       profile: GlassesBleProfile.fromJson(_definition),
       voice: voice,
       retryDelay: retryDelay,
+      metrics: metrics,
     );
     alerts = ObstacleAlertController.withSharedVoice(
       telemetryPort: ble,
@@ -44,6 +48,7 @@ class GlassesSimulator {
     );
     camera = GlassesSnapshotClient(
       Uri.parse('http://127.0.0.1/fixture'),
+      metrics: metrics,
       networkDownload: (_, _) async {
         if (_failNextStill) {
           _failNextStill = false;
@@ -120,6 +125,7 @@ class GlassesSimulator {
     ble.dispose();
     voice.dispose();
     _transport.dispose();
+    metrics.dispose();
   }
 }
 

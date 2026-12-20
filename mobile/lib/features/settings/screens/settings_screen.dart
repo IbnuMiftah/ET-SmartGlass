@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:et_smartglass/features/development/performance_screen.dart';
 import 'package:et_smartglass/features/development/simulator_screen.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
@@ -181,14 +181,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            if (kDebugMode &&
-                const bool.fromEnvironment('GLASSES_DEV_TOOLS')) ...[
+            if (developmentToolsEnabled) ...[
               OutlinedButton(
                 onPressed: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(builder: (_) => const SimulatorScreen()),
                 ),
                 child: const Text('Simulated glasses bench'),
               ),
+              if (widget.deviceRuntime?.metrics case final metrics?)
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => PerformanceScreen(metrics: metrics),
+                    ),
+                  ),
+                  child: const Text('Device performance'),
+                ),
               const SizedBox(height: 12),
             ],
             ElevatedButton(

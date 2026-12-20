@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
 import 'core/services/database_service.dart';
+import 'core/services/performance_metrics.dart';
+import 'features/development/performance_screen.dart'
+    show developmentToolsEnabled;
 import 'core/theme/app_theme.dart';
 import 'features/settings/services/device_runtime.dart';
 import 'features/settings/services/device_settings.dart';
@@ -23,8 +26,10 @@ Future<void> main() async {
   }
 
   final android = !kIsWeb && Platform.isAndroid;
+  final metrics = developmentToolsEnabled ? PerformanceMetrics() : null;
   final voice = android
       ? VoiceFeedbackService(
+          metrics: metrics,
           engine: AndroidSpeechEngine(
             readPreference: DatabaseService.instance.getPreference,
           ),
@@ -39,6 +44,7 @@ Future<void> main() async {
     android: android,
     supportsCamera: !kIsWeb,
     voice: voice,
+    metrics: metrics,
   );
   await runtime.load();
 

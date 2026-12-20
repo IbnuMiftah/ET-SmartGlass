@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:et_smartglass/core/services/performance_metrics.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
@@ -15,6 +17,7 @@ class GlassesBleController extends ChangeNotifier
   static const _voiceSource = 'glasses-connection';
   final GlassesBleTransport transport;
   final VoiceFeedbackService? voice;
+  final PerformanceMetrics? metrics;
   final GlassesBleProfile profile;
   final Duration scanDuration;
   final Duration retryDelay;
@@ -35,6 +38,10 @@ class GlassesBleController extends ChangeNotifier
   int _linkGeneration = 0;
   int _attemptGeneration = 0;
   int _retries = 0;
+  int? _initialConnection;
+  int? _reconnection;
+  int? _lastPacket;
+  int? _linkedAt;
   bool _connected = false;
   bool _disposed = false;
   GlassesBlePeer? _selected;
@@ -46,6 +53,7 @@ class GlassesBleController extends ChangeNotifier
   GlassesBleController({
     required this.transport,
     this.voice,
+    this.metrics,
     required this.profile,
     this.scanDuration = const Duration(seconds: 8),
     this.retryDelay = const Duration(seconds: 2),
@@ -117,6 +125,8 @@ class GlassesBleController extends ChangeNotifier
     if (_disposed || !_peers.containsKey(peer.id)) return;
     final generation = ++_linkGeneration;
     _selected = peer;
+    _initialConnection = metrics?.mark();
+    _reconnection = null;
     _retries = 0;
     _retryTimer?.cancel();
     _show(GlassesBlePhase.connecting, 'Connecting to glasses…');
@@ -167,6 +177,11 @@ class GlassesBleController extends ChangeNotifier
             onError: (Object error) => _lostLink(generation, attempt),
             onDone: () => _lostLink(generation, attempt),
           );
+      metrics?.finish(PerformanceMetric.bleConnect, _initialConnection);
+      metrics?.finish(PerformanceMetric.bleReconnect, _reconnection);
+      _initialConnection = null;
+      _reconnection = null;
+      _linkedAt = metrics?.mark();
       _show(GlassesBlePhase.connected, 'Glasses connected.');
       if (!isSimulated) {
         unawaited(
@@ -180,6 +195,8 @@ class GlassesBleController extends ChangeNotifier
 
   void _handlePacket(List<int> bytes) {
     final receivedAt = _clock();
+    metrics?.finish(PerformanceMetric.blePacketInterval, _lastPacket);
+    _lastPacket = metrics?.mark();
     GlassesDeviceHealth? nextHealth;
     try {
       final packet = profile.parse(bytes, receivedAt, simulated: isSimulated);
@@ -207,9 +224,23 @@ class GlassesBleController extends ChangeNotifier
   void _lostLink(int generation, int attempt) {
     if (!_isCurrent(generation, attempt)) return;
     final peer = _selected;
+    metrics?.finish(PerformanceMetric.bleLinkBeforeLoss, _linkedAt);
+    if (_initialConnection == null) _reconnection ??= metrics?.mark();
     final closing = _closeLink();
     if (peer == null || generation != _linkGeneration) return;
     if (_retries >= maxRetries) {
+      metrics?.finish(
+        PerformanceMetric.bleConnect,
+        _initialConnection,
+        successful: false,
+      );
+      metrics?.finish(
+        PerformanceMetric.bleReconnect,
+        _reconnection,
+        successful: false,
+      );
+      _initialConnection = null;
+      _reconnection = null;
       _selected = null;
       _show(
         GlassesBlePhase.failed,
@@ -229,6 +260,8 @@ class GlassesBleController extends ChangeNotifier
     if (_disposed) return;
     _linkGeneration++;
     _selected = null;
+    _initialConnection = null;
+    _reconnection = null;
     _retryTimer?.cancel();
     final closing = _closeLink();
     _show(GlassesBlePhase.idle, 'Disconnected. Select glasses to connect.');
@@ -248,6 +281,8 @@ class GlassesBleController extends ChangeNotifier
     final packets = _packets;
     final link = _link;
     _packets = null;
+    _lastPacket = null;
+    _linkedAt = null;
     _link = null;
     health = null;
     voice?.cancelPendingBySource(_voiceSource);

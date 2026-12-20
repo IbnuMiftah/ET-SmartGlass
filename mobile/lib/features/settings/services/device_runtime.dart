@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/features/bluetooth/services/android_glasses_ble_transport.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
@@ -20,6 +21,7 @@ class DeviceRuntime extends ChangeNotifier {
   final Future<String?> Function(String) read;
   final Future<void> Function(String, String) write;
   final VoiceFeedbackService? voice;
+  final PerformanceMetrics? metrics;
   final bool android;
   final bool supportsCamera;
   final GlassesBleTransport Function(GlassesBleProfile) makeTransport;
@@ -41,6 +43,7 @@ class DeviceRuntime extends ChangeNotifier {
     required this.android,
     required this.supportsCamera,
     this.voice,
+    this.metrics,
     CameraNetworkAccess? cameraAccess,
     this.makeTransport = AndroidGlassesBleTransport.new,
   }) : settings = defaults,
@@ -91,6 +94,7 @@ class DeviceRuntime extends ChangeNotifier {
           endpoint,
           timeout: Duration(seconds: next.cameraTimeoutSeconds),
           networkDownload: cameraAccess?.capture,
+          metrics: metrics,
           monitorCapture: () {
             final report = cameraMonitor?.beginCapture();
             return (confirmed) {
@@ -114,6 +118,7 @@ class DeviceRuntime extends ChangeNotifier {
               profile: profile,
               transport: makeTransport(profile),
               voice: voice,
+              metrics: metrics,
             )
           : null;
       ble = device;
@@ -143,6 +148,7 @@ class DeviceRuntime extends ChangeNotifier {
       location: const PhoneWalkingLocation(),
       routes: routes,
       voice: voice,
+      metrics: metrics,
     );
   }
 
