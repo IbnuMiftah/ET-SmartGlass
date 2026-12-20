@@ -4,11 +4,19 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/camera/services/glasses_capture.dart';
+import 'package:et_smartglass/features/camera/services/camera_link_monitor.dart';
 
 class CameraScreen extends StatefulWidget {
   final CameraImageSource? glassesCamera;
+  final CameraLinkMonitor? link;
+  final VoidCallback? configure;
 
-  const CameraScreen({super.key, this.glassesCamera});
+  const CameraScreen({
+    super.key,
+    this.glassesCamera,
+    this.link,
+    this.configure,
+  });
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -58,6 +66,17 @@ class _CameraScreenState extends State<CameraScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (widget.configure != null)
+              OutlinedButton(
+                onPressed: _capturing ? null : widget.configure,
+                child: const Text('Configure camera Wi-Fi'),
+              ),
+            if (widget.link case final monitor?)
+              ListenableBuilder(
+                listenable: monitor,
+                builder: (_, _) =>
+                    Semantics(liveRegion: true, child: Text(monitor.message)),
+              ),
             if (widget.glassesCamera == null)
               const Text(
                 'Set a local glasses camera address to capture a still.',

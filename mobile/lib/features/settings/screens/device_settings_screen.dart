@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:et_smartglass/features/camera/screens/camera_discovery_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 import 'package:et_smartglass/features/settings/services/device_settings.dart';
 
@@ -70,6 +71,15 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     }
   }
 
+  Future<void> _discoverCamera() async {
+    final access = widget.runtime.cameraAccess;
+    if (access == null) return;
+    final url = await Navigator.of(context).push<Uri>(
+      MaterialPageRoute(builder: (_) => CameraDiscoveryScreen(network: access)),
+    );
+    if (mounted && url != null) _camera.text = url.toString();
+  }
+
   @override
   void dispose() {
     _camera.dispose();
@@ -95,6 +105,11 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                 labelText: 'Local camera snapshot URL',
               ),
             ),
+            if (widget.runtime.cameraAccess != null)
+              OutlinedButton(
+                onPressed: _saving ? null : _discoverCamera,
+                child: const Text('Find camera on Wi-Fi'),
+              ),
             TextField(
               controller: _timeout,
               enabled: !_saving,

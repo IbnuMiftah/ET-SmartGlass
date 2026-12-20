@@ -7,12 +7,14 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var device: MethodChannel? = null
+    private var camera: AndroidCamera? = null
     private var speech: AndroidSpeech? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         speech = AndroidSpeech(this, messenger)
+        camera = AndroidCamera(this, messenger)
         device = MethodChannel(messenger, "et_smartglass/android_device").apply {
             setMethodCallHandler { call, result ->
                 if (call.method == "sdkInt") result.success(Build.VERSION.SDK_INT)
@@ -24,6 +26,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         device?.setMethodCallHandler(null)
         device = null
+        camera?.close()
+        camera = null
         speech?.close()
         speech = null
         super.cleanUpFlutterEngine(flutterEngine)
