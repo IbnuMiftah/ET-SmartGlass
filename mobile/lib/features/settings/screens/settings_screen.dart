@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:et_smartglass/features/development/simulator_screen.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
 import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
@@ -176,6 +178,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 child: const Text('Device integration'),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (kDebugMode &&
+                const bool.fromEnvironment('GLASSES_DEV_TOOLS')) ...[
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const SimulatorScreen()),
+                ),
+                child: const Text('Simulated glasses bench'),
               ),
               const SizedBox(height: 12),
             ],
