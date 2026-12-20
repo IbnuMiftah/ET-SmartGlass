@@ -7,6 +7,8 @@ import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.da
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
+import 'package:et_smartglass/features/camera/services/android_camera_access.dart';
+import 'package:et_smartglass/features/camera/services/camera_link_monitor.dart';
 import 'package:et_smartglass/features/navigation/services/phone_walking_location.dart';
 import 'package:et_smartglass/features/navigation/services/valhalla_pedestrian_routes.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
@@ -22,6 +24,8 @@ class DeviceRuntime extends ChangeNotifier {
   final bool supportsCamera;
   final GlassesBleTransport Function(GlassesBleProfile) makeTransport;
 
+  final CameraNetworkAccess? cameraAccess;
+  late final CameraLinkMonitor? cameraMonitor;
   DeviceSettings settings;
   GlassesSnapshotClient? camera;
   GlassesBleController? ble;
@@ -37,8 +41,14 @@ class DeviceRuntime extends ChangeNotifier {
     required this.android,
     required this.supportsCamera,
     this.voice,
+    CameraNetworkAccess? cameraAccess,
     this.makeTransport = AndroidGlassesBleTransport.new,
-  }) : settings = defaults {
+  }) : settings = defaults,
+       cameraAccess = cameraAccess ?? (android ? AndroidCameraAccess() : null) {
+    final access = this.cameraAccess;
+    cameraMonitor = access == null
+        ? null
+        : CameraLinkMonitor(access.wifiState, voice: voice);
     _install(defaults, first: true);
   }
 
@@ -74,12 +84,26 @@ class DeviceRuntime extends ChangeNotifier {
         old.cameraEndpoint != next.cameraEndpoint ||
         old.cameraTimeoutSeconds != next.cameraTimeoutSeconds) {
       final endpoint = next.cameraEndpoint;
-      camera = supportsCamera && endpoint != null
-          ? GlassesSnapshotClient(
-              endpoint,
-              timeout: Duration(seconds: next.cameraTimeoutSeconds),
-            )
-          : null;
+      cameraMonitor?.endpointChanged();
+      if (supportsCamera && endpoint != null) {
+        late final GlassesSnapshotClient client;
+        client = GlassesSnapshotClient(
+          endpoint,
+          timeout: Duration(seconds: next.cameraTimeoutSeconds),
+          networkDownload: cameraAccess?.capture,
+          monitorCapture: () {
+            final report = cameraMonitor?.beginCapture();
+            return (confirmed) {
+              if (!_disposed && identical(camera, client)) {
+                report?.call(confirmed);
+              }
+            };
+          },
+        );
+        camera = client;
+      } else {
+        camera = null;
+      }
     }
     if (first || old.bleDefinition != next.bleDefinition) {
       obstacleAlerts?.dispose();
@@ -125,6 +149,7 @@ class DeviceRuntime extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    cameraMonitor?.dispose();
     obstacleAlerts?.dispose();
     ble?.dispose();
     super.dispose();

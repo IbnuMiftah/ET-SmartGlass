@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +17,7 @@ import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
+import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
@@ -91,8 +94,22 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.camera,
-        builder: (_, _) => deviceView(
-          () => CameraScreen(key: ValueKey(camera()), glassesCamera: camera()),
+        builder: (context, _) => deviceView(
+          () => CameraScreen(
+            key: ValueKey(camera()),
+            glassesCamera: camera(),
+            link: deviceRuntime?.cameraMonitor,
+            configure: deviceRuntime == null
+                ? null
+                : () => unawaited(
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            DeviceSettingsScreen(runtime: deviceRuntime),
+                      ),
+                    ),
+                  ),
+          ),
         ),
       ),
       GoRoute(

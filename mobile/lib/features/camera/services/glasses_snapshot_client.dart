@@ -17,11 +17,15 @@ class GlassesSnapshotException implements Exception {
 class GlassesSnapshotClient implements CameraImageSource {
   final Uri endpoint;
   final Duration timeout;
+  final Future<Uint8List> Function(Uri, Duration)? networkDownload;
+  final void Function(bool) Function()? monitorCapture;
   final _ownedFiles = <String>{};
 
   GlassesSnapshotClient(
     this.endpoint, {
     this.timeout = const Duration(seconds: 8),
+    this.networkDownload,
+    this.monitorCapture,
   }) {
     if (!isAllowedEndpoint(endpoint)) {
       throw ArgumentError('Use a local IPv4 HTTP or HTTPS snapshot URL.');
@@ -32,6 +36,9 @@ class GlassesSnapshotClient implements CameraImageSource {
     if ((endpoint.scheme != 'http' && endpoint.scheme != 'https') ||
         endpoint.userInfo.isNotEmpty ||
         endpoint.hasFragment ||
+        endpoint.hasQuery ||
+        endpoint.port < 1 ||
+        endpoint.port > 65535 ||
         !endpoint.hasAbsolutePath) {
       return false;
     }
@@ -47,22 +54,37 @@ class GlassesSnapshotClient implements CameraImageSource {
 
   @override
   Future<File> captureSnapshot() async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    client.findProxy = (_) => 'DIRECT';
+    final download = networkDownload;
+    final client = download == null
+        ? (HttpClient()..connectionTimeout = timeout)
+        : null;
+    client?.findProxy = (_) => 'DIRECT';
+    final report = monitorCapture?.call();
+    var confirmed = false;
     try {
-      final bytes = await _download(client).timeout(
-        timeout,
-        onTimeout: () => throw const GlassesSnapshotException(
-          'The glasses camera timed out.',
-        ),
-      );
+      final bytes =
+          await (client != null
+                  ? _download(client)
+                  : download!(endpoint, timeout))
+              .timeout(
+                timeout,
+                onTimeout: () => throw const GlassesSnapshotException(
+                  'The glasses camera timed out.',
+                ),
+              );
       final format = ImageUtils.detectFormatFromBytes(bytes);
       if (format == null) {
         throw const GlassesSnapshotException(
           'The glasses camera returned an unsupported image.',
         );
       }
+      if (bytes.length > AppConstants.maxImageSizeBytes) {
+        throw const GlassesSnapshotException(
+          'The glasses image exceeds the 5 MB limit.',
+        );
+      }
       await _verifyImage(bytes);
+      confirmed = true;
 
       final directory = await Directory.systemTemp.createTemp(
         'glasses-snapshot-',
@@ -83,7 +105,8 @@ class GlassesSnapshotClient implements CameraImageSource {
         'The glasses camera could not be reached or its image could not be saved.',
       );
     } finally {
-      client.close(force: true);
+      client?.close(force: true);
+      report?.call(confirmed);
     }
   }
 
