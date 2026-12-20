@@ -1,15 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
+import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
+import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 
 class SettingsScreen extends StatefulWidget {
   final DatabaseService? databaseService;
   final ValueNotifier<bool>? highContrastNotifier;
+  final DeviceRuntime? deviceRuntime;
 
   const SettingsScreen({
     super.key,
     this.databaseService,
     this.highContrastNotifier,
+    this.deviceRuntime,
   });
 
   @override
@@ -164,6 +168,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 24),
+            if (widget.deviceRuntime case final runtime?) ...[
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => DeviceSettingsScreen(runtime: runtime),
+                  ),
+                ),
+                child: const Text('Device integration'),
+              ),
+              const SizedBox(height: 12),
+            ],
             ElevatedButton(
               onPressed: _save,
               child: const Text('Save Settings'),

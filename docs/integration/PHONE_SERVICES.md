@@ -55,3 +55,18 @@ stops obsolete spoken maneuvers, and announces that guidance paused once. It res
 route. The 25 m accuracy, 45 m off-route and 14 m maneuver proximity values
 are prototype settings for supervised field evaluation. A route and GPS fix
 do not establish crossing or path safety.
+
+## Device settings
+
+Open **Settings → Device integration** to configure the local IPv4 still URL,
+camera timeout (1–60 seconds), BLE profile JSON and HTTPS Valhalla endpoint.
+**Apply device settings** validates and saves the entries together. New captures,
+BLE sessions and navigation sessions use the saved values immediately. A changed
+BLE profile disconnects the old session. Empty fields disable their respective
+integration. Omit credentials, query parameters and fragments from URLs.
+
+**Reset to build defaults** restores the current build’s values. The defaults
+come from `GLASSES_SNAPSHOT_URL`, `GLASSES_SNAPSHOT_TIMEOUT_SECONDS`,
+`GLASSES_BLE_PROFILE` and `PEDESTRIAN_ROUTE_URL`. The camera timeout defaults to
+eight seconds. An invalid build option disables that option while other valid
+defaults still work. BLE field definitions are in [GATT bring-up](../bluetooth/GATT_BRINGUP.md).
