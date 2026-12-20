@@ -17,3 +17,25 @@ physical hardware, network I/O, and the live app’s alerts and speech queue.
 
 The bench exposes simulated playback in the interface. Audible Android TTS
 and latency through earbuds still require actual device checks.
+
+## Performance measurements
+
+With the same debug flag, open **Settings → Device performance**. The
+simulated bench has its own separate performance view. Measurements are
+bounded to the most recent 200 samples in memory. There are no coordinates,
+speech text, identifiers, network addresses or telemetry payloads in the
+measurements. **Clear measurements** resets the view.
+
+- BLE connection time ends when the app attaches its notification listener.
+  Reconnect time starts at detected link loss and includes retry delays.
+  Connection duration before loss records one sample per established link that
+  drops. The packet rate is an estimate from the median interarrival interval.
+- Camera time covers the still request, validation and writing its temporary
+  file. Failed requests count separately in the displayed sample totals.
+- Voice queue time ends at engine dispatch. The safety row reports only safety
+  dispatches. Driver-completion time can end on cancellation. The stop row
+  measures time to acknowledgement. These measurements do not time acoustic
+  output or Bluetooth earbud buffering.
+- GPS shows reported accuracy and the gap between streamed location fixes.
+  Unusable fixes are marked unsuccessful. Walk a surveyed segment to compare
+  position accuracy and stability in the field.

@@ -1,4 +1,5 @@
 import 'package:et_smartglass/features/development/glasses_simulator.dart';
+import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
@@ -53,6 +54,19 @@ void main() {
         ObstacleUnknownReason.awaitingReading,
       );
       expect(simulation.ble.health, isNull);
+      final measured = simulation.metrics.samples.map(
+        (sample) => sample.metric,
+      );
+      expect(
+        measured,
+        containsAll([
+          PerformanceMetric.bleConnect,
+          PerformanceMetric.bleLinkBeforeLoss,
+          PerformanceMetric.blePacketInterval,
+          PerformanceMetric.safetyQueue,
+          PerformanceMetric.voiceStop,
+        ]),
+      );
     },
   );
 

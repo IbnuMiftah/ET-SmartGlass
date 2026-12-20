@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
@@ -8,8 +9,9 @@ import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 class _PendingEntry {
   final VoiceUtterance utterance;
   final String? sourceKey;
+  final int? queuedAt;
 
-  const _PendingEntry({required this.utterance, this.sourceKey});
+  const _PendingEntry({required this.utterance, this.sourceKey, this.queuedAt});
 }
 
 /// Centralized, offline-capable voice feedback queue implementing [VoiceFeedbackPort].
@@ -19,6 +21,7 @@ class _PendingEntry {
 /// bounded queueing, and clean cancellation on [stop] / [dispose].
 class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final SpeechEngine _engine;
+  final PerformanceMetrics? metrics;
 
   /// Maximum number of queued utterances waiting behind active speech.
   final int maxQueueLength;
@@ -36,6 +39,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   VoiceFeedbackService({
     required this._engine,
+    this.metrics,
     this.maxQueueLength = 10,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -223,6 +227,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
         enqueuedAt: _clock(),
       ),
       sourceKey: existing.sourceKey,
+      queuedAt: metrics?.mark(),
     );
     notifyListeners();
     return true;
@@ -255,6 +260,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
         _pending[existingIndex] = _PendingEntry(
           utterance: utterance,
           sourceKey: sourceKey,
+          queuedAt: metrics?.mark(),
         );
         return true;
       }
@@ -271,7 +277,11 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       _pending.removeAt(oldestLowestIndex);
     }
 
-    final entry = _PendingEntry(utterance: utterance, sourceKey: sourceKey);
+    final entry = _PendingEntry(
+      utterance: utterance,
+      sourceKey: sourceKey,
+      queuedAt: metrics?.mark(),
+    );
     final insertIndex = _pending.indexWhere(
       (item) => utterance.priority.outranks(item.utterance.priority),
     );
@@ -304,12 +314,24 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   Future<void> _runUtterance(_PendingEntry entry, int gen) async {
     _playingEntry = entry;
+    metrics?.finish(PerformanceMetric.voiceQueue, entry.queuedAt);
+    if (entry.utterance.priority == VoicePriority.safety) {
+      metrics?.finish(PerformanceMetric.safetyQueue, entry.queuedAt);
+    }
+    final started = metrics?.mark();
+    var successful = false;
     try {
       await _engine.speak(entry.utterance.text);
+      successful = gen == _generation;
     } catch (error) {
       _lastError = error;
       debugPrint('VoiceFeedbackService speech error: $error');
     } finally {
+      metrics?.finish(
+        PerformanceMetric.voicePlayback,
+        started,
+        successful: successful,
+      );
       if (identical(_playingEntry, entry)) {
         _playingEntry = null;
         if (!_disposed && _stopInProgress == null) {
@@ -333,6 +355,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   Future<void> _runStop(Completer<void> completion) async {
     var failed = false;
+    final started = metrics?.mark();
     try {
       await Future<void>.sync(_engine.stop);
       _playingEntry = null;
@@ -341,6 +364,11 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       _lastError = error;
       debugPrint('VoiceFeedbackService stop error: $error');
     } finally {
+      metrics?.finish(
+        PerformanceMetric.voiceStop,
+        started,
+        successful: !failed,
+      );
       _stopInProgress = null;
       completion.complete();
       if (!_disposed && failed) notifyListeners();

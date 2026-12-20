@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:et_smartglass/core/constants/app_constants.dart';
+import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/core/utils/image_utils.dart';
 
@@ -17,6 +18,7 @@ class GlassesSnapshotException implements Exception {
 class GlassesSnapshotClient implements CameraImageSource {
   final Uri endpoint;
   final Duration timeout;
+  final PerformanceMetrics? metrics;
   final Future<Uint8List> Function(Uri, Duration)? networkDownload;
   final void Function(bool) Function()? monitorCapture;
   final _ownedFiles = <String>{};
@@ -26,6 +28,7 @@ class GlassesSnapshotClient implements CameraImageSource {
     this.timeout = const Duration(seconds: 8),
     this.networkDownload,
     this.monitorCapture,
+    this.metrics,
   }) {
     if (!isAllowedEndpoint(endpoint)) {
       throw ArgumentError('Use a local IPv4 HTTP or HTTPS snapshot URL.');
@@ -54,6 +57,7 @@ class GlassesSnapshotClient implements CameraImageSource {
 
   @override
   Future<File> captureSnapshot() async {
+    final started = metrics?.mark();
     final download = networkDownload;
     final client = download == null
         ? (HttpClient()..connectionTimeout = timeout)
@@ -61,6 +65,7 @@ class GlassesSnapshotClient implements CameraImageSource {
     client?.findProxy = (_) => 'DIRECT';
     final report = monitorCapture?.call();
     var confirmed = false;
+    var saved = false;
     try {
       final bytes =
           await (client != null
@@ -95,6 +100,7 @@ class GlassesSnapshotClient implements CameraImageSource {
       try {
         await file.writeAsBytes(bytes, flush: true);
         _ownedFiles.add(file.path);
+        saved = true;
         return file;
       } on FileSystemException {
         await directory.delete(recursive: true);
@@ -107,6 +113,11 @@ class GlassesSnapshotClient implements CameraImageSource {
     } finally {
       client?.close(force: true);
       report?.call(confirmed);
+      metrics?.finish(
+        PerformanceMetric.cameraCapture,
+        started,
+        successful: saved,
+      );
     }
   }
 

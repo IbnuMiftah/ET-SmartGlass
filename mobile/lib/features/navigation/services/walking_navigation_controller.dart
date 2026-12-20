@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_ports.dart';
 import 'package:et_smartglass/features/voice/models/voice_utterance.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
@@ -24,6 +25,7 @@ class WalkingNavigationController extends ChangeNotifier {
   final WalkingLocationSource location;
   final PedestrianRouteSource routes;
   final VoiceFeedbackService? voice;
+  final PerformanceMetrics? metrics;
   final Duration staleAfter;
   final DateTime Function() _clock;
 
@@ -35,12 +37,14 @@ class WalkingNavigationController extends ChangeNotifier {
   int _step = 0;
   int _generation = 0;
   DateTime? _lastFix;
+  int? _lastFixEvent;
   bool _disposed = false;
 
   WalkingNavigationController({
     required this.location,
     required this.routes,
     this.voice,
+    this.metrics,
     this.staleAfter = const Duration(seconds: 12),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -70,6 +74,7 @@ class WalkingNavigationController extends ChangeNotifier {
       return;
     }
     if (generation != _generation) return;
+    _measureFix(origin);
     if (!_usable(origin)) {
       _set(
         WalkingStatus.paused,
@@ -110,10 +115,14 @@ class WalkingNavigationController extends ChangeNotifier {
 
     _steps = steps;
     _update(origin);
+    _lastFixEvent = null;
     try {
       final fixes = location.watch().listen(
         (fix) {
-          if (generation == _generation) _update(fix);
+          if (generation == _generation) {
+            _measureFix(fix);
+            _update(fix);
+          }
         },
         onError: (Object _) {
           if (generation == _generation) _pause('GPS updates are unavailable.');
@@ -132,6 +141,18 @@ class WalkingNavigationController extends ChangeNotifier {
     } on Exception {
       if (generation == _generation) _pause('GPS updates could not start.');
     }
+  }
+
+  void _measureFix(LocationFix fix) {
+    final diagnostics = metrics;
+    if (diagnostics == null) return;
+    diagnostics.record(
+      PerformanceMetric.gpsAccuracy,
+      fix.accuracyMeters,
+      successful: _usable(fix),
+    );
+    diagnostics.finish(PerformanceMetric.gpsFixInterval, _lastFixEvent);
+    _lastFixEvent = diagnostics.mark();
   }
 
   bool _usable(LocationFix fix) {
@@ -229,6 +250,7 @@ class WalkingNavigationController extends ChangeNotifier {
     _steps = const [];
     _step = 0;
     _lastFix = null;
+    _lastFixEvent = null;
     _cancelCue();
   }
 
