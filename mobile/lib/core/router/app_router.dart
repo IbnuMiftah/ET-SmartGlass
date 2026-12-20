@@ -15,6 +15,7 @@ import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
+import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
@@ -29,7 +30,17 @@ GoRouter createAppRouter({
   WalkingNavigationController Function()? createNavigationController,
   GlassesBleController? glassesBle,
   ObstacleAlertController? obstacleAlerts,
+  DeviceRuntime? deviceRuntime,
 }) {
+  Widget deviceView(Widget Function() build) {
+    final device = deviceRuntime;
+    if (device == null) return build();
+    return ListenableBuilder(listenable: device, builder: (_, _) => build());
+  }
+
+  CameraImageSource? camera() =>
+      deviceRuntime == null ? glassesCamera : deviceRuntime.camera;
+
   return GoRouter(
     initialLocation: RouteConstants.home,
     debugLogDiagnostics: kDebugMode,
@@ -44,50 +55,74 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.describe,
-        builder: (_, _) => DescribeScreen(
-          apiService: apiService,
-          databaseService: databaseService,
-          glassesCamera: glassesCamera,
-          voiceFeedback: voice,
+        builder: (_, _) => deviceView(
+          () => DescribeScreen(
+            apiService: apiService,
+            databaseService: databaseService,
+            key: ValueKey(camera()),
+            glassesCamera: camera(),
+            voiceFeedback: voice,
+          ),
         ),
       ),
       GoRoute(
         path: RouteConstants.ask,
-        builder: (_, _) => AskScreen(
-          apiService: apiService,
-          databaseService: databaseService,
-          glassesCamera: glassesCamera,
-          voiceFeedback: voice,
-          voiceInput: voiceInput,
+        builder: (_, _) => deviceView(
+          () => AskScreen(
+            apiService: apiService,
+            databaseService: databaseService,
+            key: ValueKey(camera()),
+            glassesCamera: camera(),
+            voiceFeedback: voice,
+            voiceInput: voiceInput,
+          ),
         ),
       ),
       GoRoute(
         path: RouteConstants.read,
-        builder: (_, _) => ReadScreen(
-          databaseService: databaseService,
-          glassesCamera: glassesCamera,
-          voiceFeedback: voice,
+        builder: (_, _) => deviceView(
+          () => ReadScreen(
+            databaseService: databaseService,
+            key: ValueKey(camera()),
+            glassesCamera: camera(),
+            voiceFeedback: voice,
+          ),
         ),
       ),
       GoRoute(
         path: RouteConstants.camera,
-        builder: (_, _) => CameraScreen(glassesCamera: glassesCamera),
+        builder: (_, _) => deviceView(
+          () => CameraScreen(key: ValueKey(camera()), glassesCamera: camera()),
+        ),
       ),
       GoRoute(
         path: RouteConstants.navigation,
-        builder: (_, _) =>
-            NavigationScreen(createController: createNavigationController),
+        builder: (_, _) => deviceView(
+          () => NavigationScreen(
+            key: ValueKey(deviceRuntime?.settings.walkingEndpoint),
+            createController: deviceRuntime == null
+                ? createNavigationController
+                : deviceRuntime.createNavigation,
+          ),
+        ),
       ),
       GoRoute(
         path: RouteConstants.bluetooth,
-        builder: (_, _) =>
-            BluetoothScreen(controller: obstacleAlerts, ble: glassesBle),
+        builder: (_, _) => deviceView(
+          () => BluetoothScreen(
+            controller: deviceRuntime == null
+                ? obstacleAlerts
+                : deviceRuntime.obstacleAlerts,
+            ble: deviceRuntime == null ? glassesBle : deviceRuntime.ble,
+          ),
+        ),
       ),
       GoRoute(
         path: RouteConstants.settings,
         builder: (_, _) => SettingsScreen(
           databaseService: databaseService,
           highContrastNotifier: highContrastNotifier,
+          deviceRuntime: deviceRuntime,
         ),
       ),
     ],

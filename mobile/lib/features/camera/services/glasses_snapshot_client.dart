@@ -23,12 +23,12 @@ class GlassesSnapshotClient implements CameraImageSource {
     this.endpoint, {
     this.timeout = const Duration(seconds: 8),
   }) {
-    if (!_isAllowed(endpoint)) {
+    if (!isAllowedEndpoint(endpoint)) {
       throw ArgumentError('Use a local IPv4 HTTP or HTTPS snapshot URL.');
     }
   }
 
-  static bool _isAllowed(Uri endpoint) {
+  static bool isAllowedEndpoint(Uri endpoint) {
     if ((endpoint.scheme != 'http' && endpoint.scheme != 'https') ||
         endpoint.userInfo.isNotEmpty ||
         endpoint.hasFragment ||
