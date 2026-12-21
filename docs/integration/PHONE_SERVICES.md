@@ -156,3 +156,8 @@ palette. Higher Android text scaling still applies. Keyboard focus is marked
 with a wider outline. The Home menu puts Navigate first among its shortcuts.
 Verify focus order, Android TalkBack announcements, large-text scrolling and
 Bluetooth earbud behavior on the target phone before field use.
+
+**Voice guide** on Home explains available commands, offers optional spoken
+instructions and lets users practice recognition without opening the named
+feature or searching. It only starts playback or the microphone after the
+corresponding action. A live safety notice takes priority over practice.
