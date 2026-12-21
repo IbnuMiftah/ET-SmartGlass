@@ -45,6 +45,8 @@ class WalkingNavigationController extends ChangeNotifier {
   String message = 'Enter the destination coordinates.';
   StreamSubscription<LocationFix>? _fixes;
   Timer? _staleTimer;
+  Timer? _pendingCueTimer;
+  bool _foreground = true;
   List<WalkingStep> _steps = const [];
   int _step = 0;
   int _generation = 0;
@@ -77,11 +79,30 @@ class WalkingNavigationController extends ChangeNotifier {
       ? _steps[_step].instruction
       : null;
 
+  void setForeground(bool foreground) {
+    if (_disposed || _foreground == foreground) return;
+    _foreground = foreground;
+    if (foreground ||
+        status == WalkingStatus.idle ||
+        status == WalkingStatus.acquiring) {
+      return;
+    }
+    if (status == WalkingStatus.arrived) {
+      _cancelCue();
+      return;
+    }
+    _clear();
+    _set(
+      WalkingStatus.paused,
+      'Walking guidance paused outside the app. Confirm a destination to restart.',
+    );
+  }
+
   Future<void> start(
     GeoPoint destination, {
     bool automaticRerouting = false,
   }) async {
-    if (_disposed) return;
+    if (_disposed || !_foreground) return;
     _clear();
     _destination = destination;
     _allowRerouting = automaticRerouting;
@@ -102,6 +123,14 @@ class WalkingNavigationController extends ChangeNotifier {
       return;
     }
     if (generation != _generation) return;
+    if (!_foreground) {
+      _clear();
+      _set(
+        WalkingStatus.paused,
+        'Confirm a destination with the app in the foreground.',
+      );
+      return;
+    }
     _measureFix(origin);
     if (!_usable(origin)) {
       _set(
@@ -269,7 +298,7 @@ class WalkingNavigationController extends ChangeNotifier {
       if (_generation != generation) return;
       _set(WalkingStatus.guiding, 'Walking guidance active.');
       if (_generation == generation && status == WalkingStatus.guiding) {
-        _announce(instruction);
+        _announce(instruction, expirePending: true);
       }
     }
   }
@@ -429,17 +458,37 @@ class WalkingNavigationController extends ChangeNotifier {
     _pause(message);
   }
 
-  void _announce(String instruction) => unawaited(
-    voice?.enqueue(
-      instruction,
-      priority: VoicePriority.navigation,
-      sourceKey: _voiceSource,
-    ),
-  );
+  void _announce(String instruction, {bool expirePending = false}) {
+    final service = voice;
+    if (service == null) return;
+    if (expirePending) {
+      _pendingCueTimer?.cancel();
+      final generation = _generation;
+      _pendingCueTimer = Timer(staleAfter, () {
+        if (_generation == generation && status == WalkingStatus.guiding) {
+          service.cancelPendingBySource(
+            _voiceSource,
+            priority: VoicePriority.navigation,
+          );
+        }
+      });
+    }
+    unawaited(
+      service.enqueue(
+        instruction,
+        priority: VoicePriority.navigation,
+        sourceKey: _voiceSource,
+      ),
+    );
+  }
 
-  void _cancelCue() => unawaited(
-    voice?.cancelBySource(_voiceSource, priority: VoicePriority.navigation),
-  );
+  void _cancelCue() {
+    _pendingCueTimer?.cancel();
+    _pendingCueTimer = null;
+    unawaited(
+      voice?.cancelBySource(_voiceSource, priority: VoicePriority.navigation),
+    );
+  }
 
   void _pause(String reason) {
     final generation = _generation;

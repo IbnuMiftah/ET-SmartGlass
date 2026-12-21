@@ -26,7 +26,8 @@ class NavigationScreen extends StatefulWidget {
   State<NavigationScreen> createState() => _NavigationScreenState();
 }
 
-class _NavigationScreenState extends State<NavigationScreen> {
+class _NavigationScreenState extends State<NavigationScreen>
+    with WidgetsBindingObserver {
   final _latitude = TextEditingController();
   final _longitude = TextEditingController();
   late final _navigation = widget.createController?.call();
@@ -34,7 +35,28 @@ class _NavigationScreenState extends State<NavigationScreen> {
   bool _confirming = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _navigation?.setForeground(true);
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _navigation?.setForeground(false);
+      case AppLifecycleState.inactive:
+        break; // Android permission dialogs can briefly make Flutter inactive.
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _navigation?.dispose();
     _latitude.dispose();
     _longitude.dispose();
