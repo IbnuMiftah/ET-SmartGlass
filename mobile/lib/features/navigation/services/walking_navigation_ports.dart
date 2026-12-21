@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 class GeoPoint {
@@ -84,4 +85,25 @@ class WalkingStep {
 
 abstract interface class PedestrianRouteSource {
   Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination);
+}
+
+/// Signals that a request's navigation session ended or recovered.
+class WalkingRouteCancellation {
+  final _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+  Future<void> get whenCancelled => _cancelled.future;
+
+  void cancel() {
+    if (!isCancelled) _cancelled.complete();
+  }
+}
+
+abstract interface class CancellablePedestrianRouteSource
+    implements PedestrianRouteSource {
+  Future<List<WalkingStep>> routeWithCancellation(
+    GeoPoint origin,
+    GeoPoint destination,
+    WalkingRouteCancellation cancellation,
+  );
 }

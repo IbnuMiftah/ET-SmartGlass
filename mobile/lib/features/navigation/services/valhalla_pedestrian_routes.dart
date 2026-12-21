@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_ports.dart';
 
 /// Valhalla /route client. The request explicitly uses pedestrian costing.
-class ValhallaPedestrianRoutes implements PedestrianRouteSource {
+class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
   final Uri endpoint;
   final Dio _dio;
 
@@ -27,10 +29,37 @@ class ValhallaPedestrianRoutes implements PedestrianRouteSource {
   }
 
   @override
-  Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination) async {
+  Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination) =>
+      _route(origin, destination);
+
+  @override
+  Future<List<WalkingStep>> routeWithCancellation(
+    GeoPoint origin,
+    GeoPoint destination,
+    WalkingRouteCancellation cancellation,
+  ) {
+    final token = CancelToken();
+    if (cancellation.isCancelled) token.cancel();
+    cancellation.whenCancelled.then((_) => token.cancel());
+    return _route(origin, destination, token).timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {
+        token.cancel();
+        throw TimeoutException('The walking route request timed out.');
+      },
+    );
+  }
+
+  Future<List<WalkingStep>> _route(
+    GeoPoint origin,
+    GeoPoint destination, [
+    CancelToken? token,
+  ]) async {
     final response = await _dio.postUri<Object?>(
       endpoint,
       data: requestBody(origin, destination),
+      cancelToken: token,
+      options: Options(followRedirects: false),
     );
     return parseSteps(response.data);
   }
