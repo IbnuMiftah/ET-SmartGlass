@@ -22,6 +22,7 @@ class _PendingEntry {
 class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final SpeechEngine _engine;
   final PerformanceMetrics? metrics;
+  final bool Function()? cueContext;
 
   /// Maximum number of queued utterances waiting behind active speech.
   final int maxQueueLength;
@@ -40,6 +41,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   VoiceFeedbackService({
     required this._engine,
     this.metrics,
+    this.cueContext,
     this.maxQueueLength = 10,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -51,6 +53,23 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       );
     }
   }
+
+  /// Optional extra context for nonessential device status speech.
+  bool get includesCueContext => cueContext?.call() ?? false;
+
+  bool get isIdle =>
+      !_disposed &&
+      _activeEntry == null &&
+      _playingEntry == null &&
+      _stopInProgress == null &&
+      _pending.isEmpty;
+
+  /// Includes physical playback awaiting a stop acknowledgement.
+  bool hasSpeechFromSource(String sourceKey) =>
+      !_disposed &&
+      (_activeEntry?.sourceKey == sourceKey ||
+          _playingEntry?.sourceKey == sourceKey ||
+          _pending.any((entry) => entry.sourceKey == sourceKey));
 
   /// Utterance currently playing on [_engine], or `null` when idle.
   VoiceUtterance? get activeUtterance => _currentEntry?.utterance;
@@ -372,6 +391,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
 
   Future<void> _runStop(Completer<void> completion) async {
     var failed = false;
+    final hadPlayback = _playingEntry != null;
     final started = metrics?.mark();
     try {
       await Future<void>.sync(_engine.stop);
@@ -391,7 +411,8 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       if (!_disposed && failed) notifyListeners();
       // A driver that neither stops successfully nor settles its playback
       // future can leave speech queued until a later stop succeeds.
-      _pump();
+      final advanced = _pump();
+      if (!_disposed && !failed && hadPlayback && !advanced) notifyListeners();
     }
   }
 }

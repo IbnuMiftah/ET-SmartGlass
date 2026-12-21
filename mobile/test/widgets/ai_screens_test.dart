@@ -362,7 +362,9 @@ void main() {
       );
       await settleRealAsync(tester);
 
+      await tester.ensureVisible(find.text('High Contrast'));
       await tester.tap(find.text('High Contrast'));
+      await tester.ensureVisible(find.text('Save History'));
       await tester.tap(find.text('Save History'));
       await tester.pump();
 
@@ -381,6 +383,42 @@ void main() {
       expect(
         await tester.runAsync(() => dbService.isHistoryEnabled()),
         isFalse,
+      );
+    },
+  );
+  testWidgets(
+    'Settings bounds invalid speech preferences and applies context',
+    (tester) async {
+      await tester.runAsync(() async {
+        await dbService.setPreference(AppConstants.prefTtsSpeed, 'NaN');
+        await dbService.setPreference(AppConstants.prefTtsPitch, '99');
+      });
+      final detail = ValueNotifier(false);
+      addTearDown(detail.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            databaseService: dbService,
+            voiceCueContext: detail,
+          ),
+        ),
+      );
+      await settleRealAsync(tester);
+      expect(find.text('Speech Speed: 0.5'), findsOneWidget);
+      expect(find.text('Speech Pitch: 2.0'), findsOneWidget);
+      final option = find.text('More detail in spoken device status');
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('Save Settings'), 100);
+      await tester.tap(find.text('Save Settings'));
+      await settleRealAsync(tester, doneWhen: () => detail.value);
+      expect(detail.value, isTrue);
+      expect(
+        await tester.runAsync(
+          () => dbService.getPreference(AppConstants.prefVoiceCueContext),
+        ),
+        'true',
       );
     },
   );

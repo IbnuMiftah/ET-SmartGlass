@@ -166,6 +166,7 @@ class GlassesBleController extends ChangeNotifier
 
   void _openNotifications(GlassesBlePeer peer, int generation, int attempt) {
     if (_packets != null) return;
+    final reconnecting = phase == GlassesBlePhase.retrying;
     try {
       _setConnected(true);
       _packets = transport
@@ -183,10 +184,15 @@ class GlassesBleController extends ChangeNotifier
       _reconnection = null;
       _linkedAt = metrics?.mark();
       _show(GlassesBlePhase.connected, 'Glasses connected.');
-      if (!isSimulated) {
-        unawaited(
-          voice?.enqueue('Glasses connected.', sourceKey: _voiceSource),
-        );
+      final speech = voice;
+      if (!isSimulated && speech != null && _isCurrent(generation, attempt)) {
+        final prefix = reconnecting
+            ? 'Glasses reconnected.'
+            : 'Glasses connected.';
+        final message = speech.includesCueContext
+            ? '$prefix Waiting for a fresh sensor reading.'
+            : prefix;
+        unawaited(speech.enqueue(message, sourceKey: _voiceSource));
       }
     } on Exception {
       _lostLink(generation, attempt);
@@ -285,7 +291,7 @@ class GlassesBleController extends ChangeNotifier
     _linkedAt = null;
     _link = null;
     health = null;
-    voice?.cancelPendingBySource(_voiceSource);
+    unawaited(voice?.cancelBySource(_voiceSource));
     _closingLink = _closingLink.then((_) async {
       await _cancel(packets);
       await _cancel(link);

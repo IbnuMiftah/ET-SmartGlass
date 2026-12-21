@@ -161,3 +161,9 @@ Bluetooth earbud behavior on the target phone before field use.
 instructions and lets users practice recognition without opening the named
 feature or searching. It only starts playback or the microphone after the
 corresponding action. A live safety notice takes priority over practice.
+
+**Speech Speed** and **Speech Pitch** apply to subsequent utterances after
+saving. **More detail in spoken device status** adds context to connection
+and camera-recovery cues. BLE connection and reconnection have distinct
+notices. These cues report the phone link, and safety warnings and walking
+instructions use their full wording at either setting.

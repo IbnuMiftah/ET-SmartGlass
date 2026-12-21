@@ -1,6 +1,7 @@
 import 'package:et_smartglass/features/development/glasses_simulator.dart';
 import 'package:et_smartglass/core/services/performance_metrics.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller.dart';
+import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,16 +76,70 @@ void main() {
     () async {
       final simulation = GlassesSimulator();
       addTearDown(simulation.dispose);
-      final first = await simulation.camera.captureSnapshot();
+      final first = await simulation.pressTempleButton();
       addTearDown(() => simulation.camera.release(first));
       simulation.failNextStill();
       await expectLater(
-        simulation.camera.captureSnapshot(),
+        simulation.pressTempleButton(),
         throwsA(isA<GlassesSnapshotException>()),
       );
-      final second = await simulation.camera.captureSnapshot();
+      final second = await simulation.pressTempleButton();
       addTearDown(() => simulation.camera.release(second));
       expect(await second.readAsBytes(), isNot(await first.readAsBytes()));
+    },
+  );
+
+  test(
+    'late reassurance and duplicate alerts cannot undo a warning; fault recovers from a fresh reading',
+    () async {
+      final simulation = GlassesSimulator(retryDelay: Duration.zero);
+      addTearDown(simulation.dispose);
+      await simulation.connect();
+      await pumpEventQueue();
+      simulation.sendLevel('danger', distance: .6);
+      await pumpEventQueue();
+      simulation.delayedClear();
+      simulation.duplicateReading();
+      await pumpEventQueue();
+      expect(simulation.alerts.state.status, ObstacleAlertStatus.danger);
+      expect(simulation.engine.attemptedTexts.single, startsWith('Danger'));
+
+      simulation.sensorFault();
+      await pumpEventQueue();
+      expect(
+        simulation.alerts.state.unknownReason,
+        ObstacleUnknownReason.invalidReading,
+      );
+      simulation.sendLevel('caution', distance: 1.4);
+      await pumpEventQueue();
+      expect(simulation.alerts.state.status, ObstacleAlertStatus.caution);
+    },
+  );
+
+  test(
+    'walking fixture covers GPS loss and local provider failure with recovery',
+    () async {
+      final simulation = GlassesSimulator();
+      addTearDown(simulation.dispose);
+      await simulation.walking.start(SimulatorWalkingFixture.destination);
+      expect(simulation.walking.status, WalkingStatus.guiding);
+      simulation.walkingFixture.emit(reliable: false);
+      await pumpEventQueue();
+      expect(simulation.walking.status, WalkingStatus.paused);
+      expect(simulation.walking.instruction, isNull);
+      simulation.walkingFixture.emit(atTurn: true);
+      await pumpEventQueue();
+      expect(
+        simulation.walking.instruction,
+        'Turn right on the simulated path.',
+      );
+
+      simulation.walkingFixture.routingAvailable = false;
+      await simulation.walking.start(SimulatorWalkingFixture.destination);
+      expect(simulation.walking.status, WalkingStatus.noRoute);
+      simulation.walkingFixture.routingAvailable = true;
+      await simulation.walking.start(SimulatorWalkingFixture.destination);
+      expect(simulation.walking.status, WalkingStatus.guiding);
     },
   );
 }
