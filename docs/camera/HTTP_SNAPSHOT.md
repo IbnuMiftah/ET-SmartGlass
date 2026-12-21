@@ -42,3 +42,8 @@ Wi-Fi availability and confirmed camera response appear separately. After
 a confirmed capture, a lost connection produces one supplementary spoken
 notice. Rejoin Wi-Fi and capture a still to confirm recovery. Verify HTTPS
 with a trusted certificate for release and local cleartext in debug only.
+
+The still decoder rejects animated images and frames with either axis above
+8192 pixels or more than 16 million pixels overall, before full-size
+preview. Requests and decoded formats retain the existing 5 MB transfer
+limit.

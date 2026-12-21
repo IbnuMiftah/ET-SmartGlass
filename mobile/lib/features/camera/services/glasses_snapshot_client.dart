@@ -16,6 +16,8 @@ class GlassesSnapshotException implements Exception {
 /// Requests one fresh still from an explicitly configured local camera.
 /// The caller owns the returned temporary file.
 class GlassesSnapshotClient implements CameraImageSource {
+  static const _maxImagePixels = 16000000;
+  static const _maxImageSide = 8192;
   final Uri endpoint;
   final Duration timeout;
   final PerformanceMetrics? metrics;
@@ -168,7 +170,11 @@ class GlassesSnapshotClient implements CameraImageSource {
     ui.Codec? codec;
     try {
       descriptor = await ui.ImageDescriptor.encoded(buffer);
-      if (descriptor.width * descriptor.height > 16000000) {
+      if (descriptor.width <= 0 ||
+          descriptor.height <= 0 ||
+          descriptor.width > _maxImageSide ||
+          descriptor.height > _maxImageSide ||
+          descriptor.width * descriptor.height > _maxImagePixels) {
         throw const GlassesSnapshotException(
           'The glasses image resolution is too large.',
         );
@@ -177,6 +183,11 @@ class GlassesSnapshotClient implements CameraImageSource {
         targetWidth: descriptor.width >= descriptor.height ? 128 : null,
         targetHeight: descriptor.height > descriptor.width ? 128 : null,
       );
+      if (codec.frameCount != 1) {
+        throw const GlassesSnapshotException(
+          'The glasses camera must return a single still frame.',
+        );
+      }
       final frame = await codec.getNextFrame();
       frame.image.dispose();
     } on Exception catch (error) {

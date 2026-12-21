@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
@@ -10,7 +12,7 @@ class _LocalHttp extends HttpOverrides {}
 Future<File> _capture(GlassesSnapshotClient client) =>
     HttpOverrides.runWithHttpOverrides(client.captureSnapshot, _LocalHttp());
 
-Future<List<int>> _pixel(int color) async {
+Future<Uint8List> _pixel(int color) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   canvas.drawColor(ui.Color(color), ui.BlendMode.src);
@@ -146,6 +148,39 @@ void main() {
       ),
     );
   });
+
+  test(
+    'rejects animated and excessively wide stills from an injected transport',
+    () async {
+      final animated = base64Decode(
+        'UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAFoAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABaAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA',
+      );
+      final wide = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAIAEAAAABCAIAAAAW69wJAAAAMUlEQVR42u3BMQEAAAjAoNnc6IbwBaY2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg7QDDWACCfieEEAAAAABJRU5ErkJggg==',
+      );
+      final clean = await _pixel(0xff0000aa);
+      var response = 0;
+      final source = GlassesSnapshotClient(
+        endpoint,
+        networkDownload: (_, _) async => [animated, wide, clean][response++],
+      );
+      for (final error in ['single still frame', 'resolution is too large']) {
+        await expectLater(
+          source.captureSnapshot(),
+          throwsA(
+            isA<GlassesSnapshotException>().having(
+              (failure) => failure.message,
+              'message',
+              contains(error),
+            ),
+          ),
+        );
+      }
+      final still = await source.captureSnapshot();
+      addTearDown(() => source.release(still));
+      expect(await still.readAsBytes(), clean);
+    },
+  );
 
   test('requires local numeric IPv4 without credentials', () {
     for (final url in [

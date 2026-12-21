@@ -44,3 +44,35 @@ to exercise discovery, parsing, link loss and explicit disconnection against
 an injected simulated transport. Hardware evaluation still needs observed
 connection/reconnect timing and stability during sustained BLE telemetry and
 camera capture.
+
+A reported sensor fault overrides a no-warning result. The JSON bring-up
+codec recognizes `fault` in the configured health field and accepts additional
+case-insensitive values through an optional `faultHealthValues` list.
+Confirm the real device's values with the firmware team. Malformed companion
+fields cannot produce a reassuring reading. An explicit danger or caution
+level remains actionable even if the device did not supply a trustworthy
+distance or battery value. The app cancels obsolete playback from the
+obstacle source while preserving other safety speech.
+
+Older profiles can continue to report a warning level without a distance.
+Where a hardware contract defines sentinel values or a valid range, add
+`invalidDistanceValues` in raw units and optionally
+`minimumDistanceMeters` or `maximumDistanceMeters` after conversion. Any
+configured strict rule requires a valid distance before showing no warning.
+For a provisional millimeter fixture only, one can use
+`"distanceField":"mm", "metersPerUnit":0.001,
+"invalidDistanceValues":[0,8190]`. This example does not define firmware
+values or detection thresholds. A fresh explicit fault is announced even
+before the first valid reading, and escalation to danger can interrupt a
+stale caution from the same source.
+
+When firmware supplies monotonically increasing nonnegative integer sequence
+numbers, set `sequenceField` to its confirmed field name. The app drops
+duplicate and lower numbers before applying telemetry or extending freshness.
+The sequence restarts on a new BLE link. Omit this setting for existing
+unsequenced fixtures. Phone receipt timestamps alone cannot detect delayed
+transport frames that firmware did not number.
+
+Discovery requires a grant for every requested Android permission. A
+permanent denial directs the user to the app settings instead of silently
+scanning. Automatic reconnect attempts never open a permission dialog.

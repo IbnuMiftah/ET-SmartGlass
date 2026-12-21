@@ -3,7 +3,8 @@
 Run the debug build with `flutter run --dart-define=GLASSES_DEV_TOOLS=true`.
 Open **Settings → Simulated glasses bench**. The bench owns an isolated
 camera fixture, BLE transport and deterministic speech engine. It avoids
-physical hardware, network I/O, and the live app’s alerts and speech queue.
+physical hardware and network I/O. Visual mode keeps speech in the bench;
+optional audible mode uses scoped playback through the shared phone queue.
 
 - Connect the simulated glasses and check that telemetry initially waits for
   a reading.

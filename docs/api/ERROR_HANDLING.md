@@ -240,6 +240,6 @@ Because ET-SmartGlass targets users with visual impairments, **every API error m
 | `RATE_LIMIT_EXCEEDED` | Respect `Retry-After` / `details.retry_after_seconds` and inform user (*"Too many requests right now. Please wait a moment and try again."*). |
 | `AI_PROVIDER_UNAVAILABLE` / `REQUEST_TIMEOUT` | Inform user gracefully (*"The AI service is taking too long or is unavailable right now. Please try again."*). Do **not** auto-retry indefinitely. |
 | `INTERNAL_SERVER_ERROR` | Inform user safely and log `request_id` locally for bug reports. |
-| **Client-side Dio Network / Timeout Errors** | Map `DioExceptionType.connectionTimeout`, `receiveTimeout`, and `connectionError` (no internet / server unreachable) to local offline notices—e.g., *"No internet connection. Obstacle alerts are still active on your glasses."* |
+| **Client-side Dio Network / Timeout Errors** | Map `DioExceptionType.connectionTimeout`, `receiveTimeout`, and `connectionError` (no internet / server unreachable) to local offline notices—e.g., *"The service could not be reached. Check your connection and try again."* |
 
 > **Important Accessibility Rule:** Never read raw HTTP status codes (`"Error 415"`), JSON keys, or `request_id` UUIDs aloud via TTS to the user. Keep spoken messages natural and concise while logging `request_id` silently for debugging.

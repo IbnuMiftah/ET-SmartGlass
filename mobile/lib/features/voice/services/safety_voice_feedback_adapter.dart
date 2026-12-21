@@ -49,6 +49,14 @@ class SafetyVoiceFeedbackAdapter implements VoiceFeedbackPort {
   bool clearPending() =>
       _service.cancelPendingBySource(sourceKey, priority: VoicePriority.safety);
 
+  /// Cancels obsolete playback for this warning source.
+  Future<void> cancelObsolete({required bool includePending}) =>
+      _service.cancelBySource(
+        sourceKey,
+        priority: VoicePriority.safety,
+        includePending: includePending,
+      );
+
   /// Refreshes an already-queued safety utterance for [sourceKey] in-place,
   /// preserving FIFO order without bypassing cooldown or adding duplicates.
   bool refreshPending(String text) => _service.updatePendingBySource(

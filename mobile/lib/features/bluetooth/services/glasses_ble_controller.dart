@@ -41,8 +41,10 @@ class GlassesBleController extends ChangeNotifier
   int? _initialConnection;
   int? _reconnection;
   int? _lastPacket;
+  int? _lastSequence;
   int? _linkedAt;
   bool _connected = false;
+  bool _hadSuccessfulLink = false;
   bool _disposed = false;
   GlassesBlePeer? _selected;
 
@@ -125,6 +127,7 @@ class GlassesBleController extends ChangeNotifier
     if (_disposed || !_peers.containsKey(peer.id)) return;
     final generation = ++_linkGeneration;
     _selected = peer;
+    _hadSuccessfulLink = false;
     _initialConnection = metrics?.mark();
     _reconnection = null;
     _retries = 0;
@@ -166,7 +169,7 @@ class GlassesBleController extends ChangeNotifier
 
   void _openNotifications(GlassesBlePeer peer, int generation, int attempt) {
     if (_packets != null) return;
-    final reconnecting = phase == GlassesBlePhase.retrying;
+    final reconnecting = _hadSuccessfulLink;
     try {
       _setConnected(true);
       _packets = transport
@@ -183,6 +186,7 @@ class GlassesBleController extends ChangeNotifier
       _initialConnection = null;
       _reconnection = null;
       _linkedAt = metrics?.mark();
+      _hadSuccessfulLink = true;
       _show(GlassesBlePhase.connected, 'Glasses connected.');
       final speech = voice;
       if (!isSimulated && speech != null && _isCurrent(generation, attempt)) {
@@ -190,7 +194,7 @@ class GlassesBleController extends ChangeNotifier
             ? 'Glasses reconnected.'
             : 'Glasses connected.';
         final message = speech.includesCueContext
-            ? '$prefix Waiting for a fresh sensor reading.'
+            ? '$prefix Open Device Status for sensor updates.'
             : prefix;
         unawaited(speech.enqueue(message, sourceKey: _voiceSource));
       }
@@ -205,8 +209,19 @@ class GlassesBleController extends ChangeNotifier
     _lastPacket = metrics?.mark();
     GlassesDeviceHealth? nextHealth;
     try {
-      final packet = profile.parse(bytes, receivedAt, simulated: isSimulated);
-      _retries = 0;
+      final packet = profile.parseCurrent(
+        bytes,
+        receivedAt,
+        simulated: isSimulated,
+        acceptSequence: (sequence) {
+          final previous = _lastSequence;
+          if (previous != null && sequence <= previous) return false;
+          _lastSequence = sequence;
+          return true;
+        },
+      );
+      if (packet == null) return;
+      if (packet.reading.isValid) _retries = 0;
       nextHealth = packet.health;
       _readings.add(packet.reading);
     } on FormatException {
@@ -288,6 +303,7 @@ class GlassesBleController extends ChangeNotifier
     final link = _link;
     _packets = null;
     _lastPacket = null;
+    _lastSequence = null;
     _linkedAt = null;
     _link = null;
     health = null;

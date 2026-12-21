@@ -170,7 +170,9 @@ class ObstacleAlertController extends ChangeNotifier {
     // 4. Invalid payload guard.
     if (!reading.isValid) {
       _setUnknownState(
-        ObstacleUnknownReason.invalidReading,
+        reading.sensorFault && age < staleAfter
+            ? ObstacleUnknownReason.sensorFault
+            : ObstacleUnknownReason.invalidReading,
         isSimulatedSource: simulated,
       );
       return;
@@ -257,12 +259,14 @@ class ObstacleAlertController extends ChangeNotifier {
     final previous = _state;
     _state = nextState;
     notifyListeners();
-    _maybeSpeak(previous, nextState);
+    if (!_disposed && identical(_state, nextState)) {
+      _maybeSpeak(previous, nextState);
+    }
   }
 
   /// Safety speech policy: speaks `danger`, `caution`, `lostFreshTelemetry`
   /// (fresh status degraded to `unknown` via expiry or malformed reading), and
-  /// `disconnected` transitions; clears obsolete pending notices on `clear` and
+  /// `disconnected` transitions; cancels obsolete speech on `clear` and
   /// reconnects while preserving/refreshing ongoing `unknown`
   /// notices in place and enforcing [alertRepeatCooldown].
   void _maybeSpeak(ObstacleAlertState previous, ObstacleAlertState next) {
@@ -270,7 +274,7 @@ class ObstacleAlertController extends ChangeNotifier {
     if (voice == null) return;
     if (!_shouldSpeakTransition(previous, next)) {
       if (_shouldClearPendingOnSilentTransition(previous, next)) {
-        _clearPendingSafetyVoice();
+        _cancelObsoleteSpeech(includePending: true);
       } else if (next.status == ObstacleAlertStatus.unknown) {
         _refreshPendingSafetyVoice(next.semanticAnnouncement);
       }
@@ -290,6 +294,16 @@ class ObstacleAlertController extends ChangeNotifier {
       return;
     }
 
+    if (next.status == ObstacleAlertStatus.unknown ||
+        next.status == ObstacleAlertStatus.disconnected ||
+        previous.status == ObstacleAlertStatus.unknown ||
+        previous.status == ObstacleAlertStatus.disconnected ||
+        (previous.status == ObstacleAlertStatus.caution &&
+            next.status == ObstacleAlertStatus.danger)) {
+      _cancelObsoleteSpeech(includePending: false);
+      if (_disposed || !identical(_state, next)) return;
+    }
+
     _lastSpokenStatus = next.status;
     _lastSpokenAt = now;
     unawaited(_speakSafely(next.semanticAnnouncement));
@@ -302,10 +316,10 @@ class ObstacleAlertController extends ChangeNotifier {
       next.status == ObstacleAlertStatus.clear ||
       (next.status == ObstacleAlertStatus.unknown && !previous.isConnected);
 
-  void _clearPendingSafetyVoice() {
+  void _cancelObsoleteSpeech({required bool includePending}) {
     final voice = voiceFeedback;
     if (voice is SafetyVoiceFeedbackAdapter) {
-      voice.clearPending();
+      unawaited(voice.cancelObsolete(includePending: includePending));
     }
   }
 
@@ -331,7 +345,10 @@ class ObstacleAlertController extends ChangeNotifier {
         (previous.status == ObstacleAlertStatus.clear ||
             previous.status == ObstacleAlertStatus.caution ||
             previous.status == ObstacleAlertStatus.danger);
-    return isAlert || becameDisconnected || lostFreshTelemetry;
+    final reportedFault =
+        next.unknownReason == ObstacleUnknownReason.sensorFault &&
+        previous.unknownReason != ObstacleUnknownReason.sensorFault;
+    return isAlert || becameDisconnected || lostFreshTelemetry || reportedFault;
   }
 
   Future<void> _speakSafely(String text) async {
@@ -355,7 +372,7 @@ class ObstacleAlertController extends ChangeNotifier {
     _readingSub = null;
     _connectedAt = null;
     _receivedAtLowerBound = null;
-    _clearPendingSafetyVoice();
+    _cancelObsoleteSpeech(includePending: true);
     super.dispose();
   }
 }

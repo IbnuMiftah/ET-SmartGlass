@@ -167,3 +167,14 @@ saving. **More detail in spoken device status** adds context to connection
 and camera-recovery cues. BLE connection and reconnection have distinct
 notices. These cues report the phone link, and safety warnings and walking
 instructions use their full wording at either setting.
+
+The live walking route, automatic reroute and readiness probe bound decoded
+responses to 2 MiB. Route geometry and maneuver counts are also bounded.
+Route requests reject redirects. Oversized or malformed routes leave
+guidance paused and do not become spoken directions.
+
+Walking guidance is foreground-only. Leaving the app cancels active guidance
+and requires confirmation before starting again. A permission prompt may
+finish after the app returns, and no routing request starts in the background.
+A queued turn expires if a higher-priority warning delays playback beyond
+the location freshness window, even if additional fixes keep guidance live.

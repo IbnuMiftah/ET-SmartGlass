@@ -108,7 +108,7 @@ void main() {
       await pumpEventQueue();
       expect(
         simulation.alerts.state.unknownReason,
-        ObstacleUnknownReason.invalidReading,
+        ObstacleUnknownReason.sensorFault,
       );
       simulation.sendLevel('caution', distance: 1.4);
       await pumpEventQueue();

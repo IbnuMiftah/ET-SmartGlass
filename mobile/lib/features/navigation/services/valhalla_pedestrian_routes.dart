@@ -1,15 +1,25 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_ports.dart';
 
 /// Valhalla /route client. The request explicitly uses pedestrian costing.
 class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
+  static const maxResponseBytes = 2 * 1024 * 1024;
+  static const _maxPoints = 30000;
+  static const _maxManeuvers = 512;
+  static const _maxLegs = 8;
+  static const _timeout = Duration(seconds: 20);
+
   final Uri endpoint;
+  final bool _ownsClient;
   final Dio _dio;
 
   ValhallaPedestrianRoutes(this.endpoint, {Dio? dio})
-    : _dio =
+    : _ownsClient = dio == null,
+      _dio =
           dio ??
           Dio(
             BaseOptions(
@@ -21,7 +31,12 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
           ) {
     if (endpoint.scheme != 'https' ||
         endpoint.host.isEmpty ||
-        endpoint.userInfo.isNotEmpty) {
+        endpoint.userInfo.isNotEmpty ||
+        !endpoint.hasAbsolutePath ||
+        endpoint.hasQuery ||
+        endpoint.hasFragment ||
+        endpoint.port < 1 ||
+        endpoint.port > 65535) {
       throw ArgumentError(
         'Walking routes require a configured HTTPS Valhalla route URL.',
       );
@@ -30,7 +45,7 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
 
   @override
   Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination) =>
-      _route(origin, destination);
+      _request(origin, destination, CancelToken());
 
   @override
   Future<List<WalkingStep>> routeWithCancellation(
@@ -41,27 +56,66 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
     final token = CancelToken();
     if (cancellation.isCancelled) token.cancel();
     cancellation.whenCancelled.then((_) => token.cancel());
-    return _route(origin, destination, token).timeout(
-      const Duration(seconds: 20),
-      onTimeout: () {
-        token.cancel();
-        throw TimeoutException('The walking route request timed out.');
-      },
-    );
+    return _request(origin, destination, token);
   }
 
-  Future<List<WalkingStep>> _route(
+  Future<List<WalkingStep>> _request(
     GeoPoint origin,
-    GeoPoint destination, [
-    CancelToken? token,
-  ]) async {
-    final response = await _dio.postUri<Object?>(
+    GeoPoint destination,
+    CancelToken token,
+  ) => _fetch(origin, destination, token).timeout(
+    _timeout,
+    onTimeout: () {
+      token.cancel();
+      throw TimeoutException('The walking route request timed out.');
+    },
+  );
+
+  Future<List<WalkingStep>> _fetch(
+    GeoPoint origin,
+    GeoPoint destination,
+    CancelToken token,
+  ) async {
+    final response = await _dio.postUri<ResponseBody>(
       endpoint,
       data: requestBody(origin, destination),
       cancelToken: token,
-      options: Options(followRedirects: false),
+      options: Options(
+        responseType: ResponseType.stream,
+        followRedirects: false,
+      ),
     );
-    return parseSteps(response.data);
+    return (await decodeResponse(response.data, token)).steps;
+  }
+
+  static Future<({List<WalkingStep> steps, int responseBytes})> decodeResponse(
+    ResponseBody? response,
+    CancelToken token,
+  ) async {
+    if (response == null) {
+      throw const FormatException('Missing route response.');
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (token.isCancelled) throw token.cancelError!;
+      if (bytes.length + chunk.length > maxResponseBytes) {
+        token.cancel();
+        throw const FormatException(
+          'The route response exceeded the size limit.',
+        );
+      }
+      bytes.add(chunk);
+    }
+    if (token.isCancelled) throw token.cancelError!;
+    final payload = bytes.takeBytes();
+    return (
+      steps: parseSteps(jsonDecode(utf8.decode(payload))),
+      responseBytes: payload.length,
+    );
+  }
+
+  void dispose() {
+    if (_ownsClient) _dio.close(force: true);
   }
 
   static Map<String, Object> requestBody(
@@ -80,13 +134,23 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
 
   static List<WalkingStep> parseSteps(Object? data) {
     if (data case {'trip': {'status': 0, 'legs': final List<Object?> legs}}) {
+      if (legs.length > _maxLegs) {
+        throw const FormatException('Too many walking route legs.');
+      }
       final steps = <WalkingStep>[];
+      var totalPoints = 0;
+      var assignedPoints = 0;
       for (final leg in legs) {
         if (leg case {
           'shape': final String encoded,
           'maneuvers': final List<Object?> maneuvers,
         }) {
-          final shape = _decodeShape(encoded);
+          if (steps.length + maneuvers.length > _maxManeuvers) {
+            throw const FormatException('Too many walking maneuvers.');
+          }
+          final shape = _decodeShape(encoded, _maxPoints - totalPoints);
+          totalPoints += shape.length;
+          var previousEnd = 0;
           for (final maneuver in maneuvers) {
             if (maneuver
                 case {
@@ -94,12 +158,20 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
                   'begin_shape_index': final int start,
                   'end_shape_index': final int end,
                 }
-                when start >= 0 &&
+                when start >= previousEnd &&
                     end >= start &&
                     end < shape.length &&
+                    instruction.length <= 1000 &&
                     instruction.trim().isNotEmpty) {
+              previousEnd = end;
+              assignedPoints += end - start + 1;
+              if (assignedPoints > _maxPoints + _maxManeuvers) {
+                throw const FormatException(
+                  'Walking route geometry exceeded the limit.',
+                );
+              }
               steps.add(
-                WalkingStep(instruction, shape.sublist(start, end + 1)),
+                WalkingStep(instruction, shape.getRange(start, end + 1)),
               );
             } else {
               throw const FormatException('Invalid walking maneuver.');
@@ -119,7 +191,7 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
     throw const FormatException('No usable walking route returned.');
   }
 
-  static List<GeoPoint> _decodeShape(String encoded) {
+  static List<GeoPoint> _decodeShape(String encoded, int remaining) {
     var index = 0;
     var latitude = 0;
     var longitude = 0;
@@ -137,6 +209,9 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
     }
 
     while (index < encoded.length) {
+      if (points.length >= remaining) {
+        throw const FormatException('Too many walking route points.');
+      }
       latitude += read();
       longitude += read();
       points.add(GeoPoint(latitude / 1e6, longitude / 1e6));

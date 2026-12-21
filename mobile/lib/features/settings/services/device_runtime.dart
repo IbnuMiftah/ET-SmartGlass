@@ -135,6 +135,7 @@ class DeviceRuntime extends ChangeNotifier {
             );
     }
     if (first || old.walkingEndpoint != next.walkingEndpoint) {
+      _routes?.dispose();
       final endpoint = next.walkingEndpoint;
       _routes = android && endpoint != null
           ? ValhallaPedestrianRoutes(endpoint)
@@ -163,6 +164,7 @@ class DeviceRuntime extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     placeSearch?.dispose();
+    _routes?.dispose();
     cameraMonitor?.dispose();
     obstacleAlerts?.dispose();
     ble?.dispose();
