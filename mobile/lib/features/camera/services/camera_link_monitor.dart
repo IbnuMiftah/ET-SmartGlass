@@ -70,7 +70,13 @@ class CameraLinkMonitor extends ChangeNotifier {
       if (confirmed) {
         if (_network?.available == false) return;
         _wasConfirmed = true;
-        if (_recovering) _speak('Glasses camera responding again.');
+        if (_recovering) {
+          _speak(
+            voice?.includesCueContext == true
+                ? 'Glasses camera responding again. A new still was received.'
+                : 'Glasses camera responding again.',
+          );
+        }
         _recovering = false;
         _show(CameraLink.confirmed);
       } else {

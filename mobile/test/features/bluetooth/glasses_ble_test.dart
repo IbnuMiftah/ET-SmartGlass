@@ -237,6 +237,58 @@ void main() {
     },
   );
 
+  test(
+    'contextual live reconnect cues distinguish a BLE link from verified telemetry',
+    () async {
+      final engine = FakeSpeechEngine();
+      final voice = VoiceFeedbackService(
+        engine: engine,
+        cueContext: () => true,
+      );
+      final transport = _BleTransport(isSimulated: false);
+      final ble = GlassesBleController(
+        transport: transport,
+        profile: profile,
+        voice: voice,
+        retryDelay: Duration.zero,
+      );
+      final alerts = ObstacleAlertController.withSharedVoice(
+        telemetryPort: ble,
+        voiceService: voice,
+      );
+      try {
+        await ble.discover();
+        transport.peers.add(const GlassesBlePeer('fixture', 'Glasses fixture'));
+        await ble.connect(ble.peers.single);
+        transport.links.first.add(GlassesBleLink.connected);
+        expect(
+          engine.activeText,
+          'Glasses connected. Waiting for a fresh sensor reading.',
+        );
+        transport.links.first.add(GlassesBleLink.disconnected);
+        await pumpEventQueue();
+        expect(engine.activeText, startsWith('Glasses disconnected.'));
+        expect(engine.stopCount, 1);
+        transport.links.last.add(GlassesBleLink.connected);
+        await pumpEventQueue();
+        expect(
+          alerts.state.unknownReason,
+          ObstacleUnknownReason.awaitingReading,
+        );
+        expect(
+          voice.pendingUtterances.single.text,
+          'Glasses reconnected. Waiting for a fresh sensor reading.',
+        );
+      } finally {
+        alerts.dispose();
+        ble.dispose();
+        voice.dispose();
+        await pumpEventQueue();
+        await transport.close();
+      }
+    },
+  );
+
   test('bounds repeated failed notification subscriptions', () async {
     final transport = _BleTransport();
     final ble = GlassesBleController(

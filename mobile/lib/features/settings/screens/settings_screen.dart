@@ -5,11 +5,13 @@ import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
 import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
+import 'package:et_smartglass/features/voice/models/speech_preferences.dart';
 
 class SettingsScreen extends StatefulWidget {
   final DatabaseService? databaseService;
   final ValueNotifier<bool>? highContrastNotifier;
   final ValueNotifier<bool>? largeTextNotifier;
+  final ValueNotifier<bool>? voiceCueContext;
   final DeviceRuntime? deviceRuntime;
 
   const SettingsScreen({
@@ -17,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
     this.databaseService,
     this.highContrastNotifier,
     this.largeTextNotifier,
+    this.voiceCueContext,
     this.deviceRuntime,
   });
 
@@ -31,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   double _ttsPitch = 1.0;
   bool _highContrast = false;
   bool _largeText = false;
+  bool _cueContext = false;
   bool _saveHistory = true;
   bool _loading = true;
 
@@ -45,13 +49,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final pitch = await _db.getPreference(AppConstants.prefTtsPitch);
     final highContrast = await _db.getPreference(AppConstants.prefHighContrast);
     final largeText = await _db.getPreference(AppConstants.prefLargeAppText);
+    final cueContext = await _db.getPreference(
+      AppConstants.prefVoiceCueContext,
+    );
     final history = await _db.getPreference(AppConstants.prefSaveHistory);
     if (!mounted) return;
     setState(() {
-      _ttsSpeed = double.tryParse(speed ?? '0.5') ?? 0.5;
-      _ttsPitch = double.tryParse(pitch ?? '1.0') ?? 1.0;
+      _ttsSpeed = SpeechPreferences.speed(speed);
+      _ttsPitch = SpeechPreferences.pitch(pitch);
       _highContrast = highContrast == 'true';
       _largeText = largeText == 'true';
+      _cueContext = cueContext == 'true';
       _saveHistory = (history ?? 'true') == 'true';
       _loading = false;
     });
@@ -78,6 +86,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AppConstants.prefLargeAppText,
       _largeText.toString(),
     );
+    await _db.setPreference(
+      AppConstants.prefVoiceCueContext,
+      _cueContext.toString(),
+    );
+    widget.voiceCueContext?.value = _cueContext;
     widget.highContrastNotifier?.value = _highContrast;
     widget.largeTextNotifier?.value = _largeText;
     if (!mounted) return;
@@ -118,8 +131,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   Slider(
                     value: _ttsSpeed,
-                    min: 0.1,
-                    max: 1.0,
+                    min: SpeechPreferences.minimumSpeed,
+                    max: SpeechPreferences.maximumSpeed,
                     divisions: 9,
                     label: _ttsSpeed.toStringAsFixed(1),
                     onChanged: (v) => setState(() => _ttsSpeed = v),
@@ -140,14 +153,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   Slider(
                     value: _ttsPitch,
-                    min: 0.5,
-                    max: 2.0,
+                    min: SpeechPreferences.minimumPitch,
+                    max: SpeechPreferences.maximumPitch,
                     divisions: 15,
                     label: _ttsPitch.toStringAsFixed(1),
                     onChanged: (v) => setState(() => _ttsPitch = v),
                   ),
                 ],
               ),
+            ),
+            SwitchListTile(
+              title: const Text('More detail in spoken device status'),
+              subtitle: const Text(
+                'Adds context to connection notices. Safety warnings and navigation directions retain their full wording.',
+              ),
+              value: _cueContext,
+              onChanged: (value) => setState(() => _cueContext = value),
             ),
             const SizedBox(height: 16),
             Semantics(

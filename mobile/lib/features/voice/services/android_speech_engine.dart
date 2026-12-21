@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
+import 'package:et_smartglass/features/voice/models/speech_preferences.dart';
 
 /// Applies stored preferences and waits for the native completion of each chunk.
 class AndroidSpeechEngine implements SpeechEngine {
@@ -22,8 +23,8 @@ class AndroidSpeechEngine implements SpeechEngine {
       readPreference(AppConstants.prefTtsSpeed),
       readPreference(AppConstants.prefTtsPitch),
     ]);
-    final rate = _preference(preferences[0], 0.5, 0.1, 1.0) * 2;
-    final pitch = _preference(preferences[1], 1.0, 0.5, 2.0);
+    final rate = SpeechPreferences.speed(preferences[0]) * 2;
+    final pitch = SpeechPreferences.pitch(preferences[1]);
     for (final chunk in _chunks(text.trim())) {
       if (generation != _generation) return;
       await _channel.invokeMethod<void>('speak', {
@@ -38,11 +39,6 @@ class AndroidSpeechEngine implements SpeechEngine {
   Future<void> stop() {
     _generation++;
     return _channel.invokeMethod<void>('stop');
-  }
-
-  double _preference(String? stored, double fallback, double min, double max) {
-    final value = double.tryParse(stored ?? '');
-    return value != null && value.isFinite ? value.clamp(min, max) : fallback;
   }
 
   Iterable<String> _chunks(String remaining) sync* {

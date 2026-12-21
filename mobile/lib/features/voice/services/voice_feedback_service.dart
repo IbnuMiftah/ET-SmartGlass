@@ -22,6 +22,7 @@ class _PendingEntry {
 class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   final SpeechEngine _engine;
   final PerformanceMetrics? metrics;
+  final bool Function()? cueContext;
 
   /// Maximum number of queued utterances waiting behind active speech.
   final int maxQueueLength;
@@ -40,6 +41,7 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   VoiceFeedbackService({
     required this._engine,
     this.metrics,
+    this.cueContext,
     this.maxQueueLength = 10,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -51,6 +53,9 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
       );
     }
   }
+
+  /// Optional extra context for nonessential device status speech.
+  bool get includesCueContext => cueContext?.call() ?? false;
 
   /// Utterance currently playing on [_engine], or `null` when idle.
   VoiceUtterance? get activeUtterance => _currentEntry?.utterance;

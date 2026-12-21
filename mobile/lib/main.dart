@@ -20,12 +20,18 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final highContrastNotifier = ValueNotifier<bool>(false);
   final largeTextNotifier = ValueNotifier<bool>(false);
+  final voiceCueContext = ValueNotifier<bool>(false);
   try {
     highContrastNotifier.value = await DatabaseService.instance
         .isHighContrastEnabled();
     largeTextNotifier.value =
         await DatabaseService.instance.getPreference(
           AppConstants.prefLargeAppText,
+        ) ==
+        'true';
+    voiceCueContext.value =
+        await DatabaseService.instance.getPreference(
+          AppConstants.prefVoiceCueContext,
         ) ==
         'true';
   } catch (e) {
@@ -37,6 +43,7 @@ Future<void> main() async {
   final voice = android
       ? VoiceFeedbackService(
           metrics: metrics,
+          cueContext: () => voiceCueContext.value,
           engine: AndroidSpeechEngine(
             readPreference: DatabaseService.instance.getPreference,
           ),
@@ -62,6 +69,7 @@ Future<void> main() async {
       router: createAppRouter(
         highContrastNotifier: highContrastNotifier,
         largeTextNotifier: largeTextNotifier,
+        voiceCueContext: voiceCueContext,
         voice: voice,
         voiceInput: voiceInput,
         deviceRuntime: runtime,
