@@ -135,6 +135,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Backend status not checked yet.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Check Connection'));
     await tester.tap(find.text('Check Connection'));
     await tester.pumpAndSettle();
 

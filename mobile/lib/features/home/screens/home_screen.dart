@@ -7,6 +7,7 @@ import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
+import 'package:et_smartglass/features/voice/widgets/voice_guide_screen.dart';
 import 'package:et_smartglass/models/health_response.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -167,13 +168,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                _BackendStatusCard(
-                  checking: _checkingHealth,
-                  health: _health,
-                  error: _healthError,
-                  onCheck: _checkBackendHealth,
-                ),
-                const SizedBox(height: 24),
                 if (widget.voiceInput != null) ...[
                   OutlinedButton.icon(
                     onPressed: _listenForCommand,
@@ -184,6 +178,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final speech = widget.voiceFeedback;
+                    unawaited(
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => VoiceGuideScreen(
+                            voice: speech is VoiceFeedbackService
+                                ? speech
+                                : null,
+                            input: widget.voiceInput,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.record_voice_over_outlined),
+                  label: const Text('Voice guide'),
+                ),
+                const SizedBox(height: 16),
                 _FeatureButton(
                   icon: Icons.navigation,
                   label: 'Navigate',
@@ -214,6 +228,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   hint: 'View or capture an image from the glasses camera',
                   onTap: () => context.push(RouteConstants.camera),
                 ),
+                _BackendStatusCard(
+                  checking: _checkingHealth,
+                  health: _health,
+                  error: _healthError,
+                  onCheck: _checkBackendHealth,
+                ),
+                const SizedBox(height: 24),
               ],
             ),
           ),
