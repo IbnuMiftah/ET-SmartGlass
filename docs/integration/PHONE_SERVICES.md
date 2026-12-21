@@ -167,3 +167,8 @@ saving. **More detail in spoken device status** adds context to connection
 and camera-recovery cues. BLE connection and reconnection have distinct
 notices. These cues report the phone link, and safety warnings and walking
 instructions use their full wording at either setting.
+
+The live walking route, automatic reroute and readiness probe bound decoded
+responses to 2 MiB. Route geometry and maneuver counts are also bounded.
+Route requests reject redirects. Oversized or malformed routes leave
+guidance paused and do not become spoken directions.

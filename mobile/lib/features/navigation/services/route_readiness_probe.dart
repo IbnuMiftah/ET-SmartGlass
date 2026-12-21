@@ -23,7 +23,7 @@ class RouteReadinessResult {
 class RouteReadinessProbe {
   static final sampleStart = GeoPoint(9.04650, 38.75750);
   static final sampleFinish = GeoPoint(9.04800, 38.75830);
-  static const maxResponseBytes = 2 * 1024 * 1024;
+  static const maxResponseBytes = ValhallaPedestrianRoutes.maxResponseBytes;
   static const endpointToleranceMeters = 100.0;
 
   final Uri endpoint;
@@ -68,23 +68,11 @@ class RouteReadinessProbe {
           sendTimeout: timeout,
         ),
       );
-      final bytes = <int>[];
-      final response = reply.data;
-      if (response == null) {
-        throw const FormatException('Empty route response.');
-      }
-      await for (final chunk in response.stream) {
-        if (bytes.length + chunk.length > maxResponseBytes) {
-          cancel.cancel();
-          throw const FormatException(
-            'The route response exceeded the sample limit.',
-          );
-        }
-        bytes.addAll(chunk);
-      }
-      final steps = ValhallaPedestrianRoutes.parseSteps(
-        jsonDecode(utf8.decode(bytes)),
+      final decoded = await ValhallaPedestrianRoutes.decodeResponse(
+        reply.data,
+        cancel,
       );
+      final steps = decoded.steps;
       final first = steps.first.geometry.first;
       final last = steps.last.end;
       if (first.distanceTo(sampleStart) > endpointToleranceMeters ||
@@ -99,7 +87,7 @@ class RouteReadinessProbe {
       return RouteReadinessResult(
         stepCount: steps.length,
         requestBytes: utf8.encode(body).length,
-        responseBytes: bytes.length,
+        responseBytes: decoded.responseBytes,
         elapsed: watch.elapsed,
       );
     }

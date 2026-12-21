@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:et_smartglass/features/navigation/services/valhalla_pedestrian_routes.dart';
@@ -227,7 +228,11 @@ void main() {
           expect(request.data['locations'][0], {'lat': 9.01, 'lon': 38.74});
           expect(request.data['locations'][1], {'lat': 9.011, 'lon': 38.741});
           handler.resolve(
-            Response(requestOptions: request, statusCode: 200, data: payload),
+            Response(
+              requestOptions: request,
+              statusCode: 200,
+              data: ResponseBody.fromString(jsonEncode(payload), 200),
+            ),
           );
         },
       ),
