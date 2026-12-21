@@ -9,12 +9,14 @@ import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 class SettingsScreen extends StatefulWidget {
   final DatabaseService? databaseService;
   final ValueNotifier<bool>? highContrastNotifier;
+  final ValueNotifier<bool>? largeTextNotifier;
   final DeviceRuntime? deviceRuntime;
 
   const SettingsScreen({
     super.key,
     this.databaseService,
     this.highContrastNotifier,
+    this.largeTextNotifier,
     this.deviceRuntime,
   });
 
@@ -28,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   double _ttsSpeed = 0.5;
   double _ttsPitch = 1.0;
   bool _highContrast = false;
+  bool _largeText = false;
   bool _saveHistory = true;
   bool _loading = true;
 
@@ -41,12 +44,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final speed = await _db.getPreference(AppConstants.prefTtsSpeed);
     final pitch = await _db.getPreference(AppConstants.prefTtsPitch);
     final highContrast = await _db.getPreference(AppConstants.prefHighContrast);
+    final largeText = await _db.getPreference(AppConstants.prefLargeAppText);
     final history = await _db.getPreference(AppConstants.prefSaveHistory);
     if (!mounted) return;
     setState(() {
       _ttsSpeed = double.tryParse(speed ?? '0.5') ?? 0.5;
       _ttsPitch = double.tryParse(pitch ?? '1.0') ?? 1.0;
-      _highContrast = (highContrast ?? 'false') == 'true';
+      _highContrast = highContrast == 'true';
+      _largeText = largeText == 'true';
       _saveHistory = (history ?? 'true') == 'true';
       _loading = false;
     });
@@ -69,7 +74,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AppConstants.prefSaveHistory,
       _saveHistory.toString(),
     );
+    await _db.setPreference(
+      AppConstants.prefLargeAppText,
+      _largeText.toString(),
+    );
     widget.highContrastNotifier?.value = _highContrast;
+    widget.largeTextNotifier?.value = _largeText;
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -152,6 +162,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _highContrast,
                 onChanged: (v) => setState(() => _highContrast = v),
               ),
+            ),
+            SwitchListTile(
+              title: const Text('Larger app text'),
+              subtitle: const Text(
+                'Keep the app text at least 25% larger. Higher system scaling still applies.',
+              ),
+              value: _largeText,
+              onChanged: (value) => setState(() => _largeText = value),
             ),
             const SizedBox(height: 8),
             Semantics(

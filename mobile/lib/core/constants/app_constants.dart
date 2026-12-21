@@ -59,5 +59,6 @@ class AppConstants {
   static const String prefTtsSpeed = 'tts_speed';
   static const String prefTtsPitch = 'tts_pitch';
   static const String prefHighContrast = 'high_contrast';
+  static const String prefLargeAppText = 'large_app_text';
   static const String prefSaveHistory = 'save_history';
 }

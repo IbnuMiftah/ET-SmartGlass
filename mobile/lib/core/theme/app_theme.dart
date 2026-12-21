@@ -6,9 +6,9 @@ class AppTheme {
   AppTheme._();
 
   // Standard dark brand colours
-  static const Color primaryColor = Color(0xFF1565C0); // deep blue
-  static const Color secondaryColor = Color(0xFF00897B); // teal
-  static const Color errorColor = Color(0xFFD32F2F);
+  static const Color primaryColor = Color(0xFF64B5F6); // light blue
+  static const Color secondaryColor = Color(0xFF4DD0C1); // teal
+  static const Color errorColor = Color(0xFFFF7777);
   static const Color backgroundDark = Color(0xFF121212);
   static const Color surfaceDark = Color(0xFF1E1E1E);
   static const Color onSurfaceDark = Color(0xFFE0E0E0);
@@ -28,7 +28,7 @@ class AppTheme {
 
   static ThemeData get darkTheme => _buildTheme(
     primary: primaryColor,
-    onPrimary: Colors.white,
+    onPrimary: backgroundDark,
     secondary: secondaryColor,
     error: errorColor,
     background: backgroundDark,
@@ -112,21 +112,38 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-        ),
+        ).copyWith(side: _focusBorder(primary, borderSide)),
       ),
 
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 56),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-          side: borderSide == BorderSide.none
-              ? BorderSide(color: onSurface.withValues(alpha: 0.5))
-              : borderSide,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        style:
+            OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 56),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              textStyle: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+              side: borderSide == BorderSide.none
+                  ? BorderSide(color: onSurface.withValues(alpha: 0.5))
+                  : borderSide,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ).copyWith(
+              side: _focusBorder(
+                primary,
+                borderSide == BorderSide.none
+                    ? BorderSide(color: onSurface.withValues(alpha: 0.6))
+                    : borderSide,
+              ),
+            ),
+      ),
+
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+        ).copyWith(side: _focusBorder(primary, BorderSide.none)),
       ),
 
       appBarTheme: AppBarTheme(
@@ -151,7 +168,23 @@ class AppTheme {
       ),
 
       iconTheme: IconThemeData(size: 32, color: onSurface),
-      focusColor: primary,
+      focusColor: primary.withValues(alpha: 0.25),
+      inputDecorationTheme: InputDecorationTheme(
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: primary, width: 3),
+        ),
+      ),
     );
   }
+
+  static WidgetStateProperty<BorderSide> _focusBorder(
+    Color color,
+    BorderSide rest,
+  ) => WidgetStateProperty.resolveWith(
+    (states) =>
+        states.contains(WidgetState.focused) &&
+            !states.contains(WidgetState.disabled)
+        ? BorderSide(color: color, width: 3)
+        : rest,
+  );
 }

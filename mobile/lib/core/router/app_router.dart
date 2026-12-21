@@ -28,6 +28,7 @@ GoRouter createAppRouter({
   ApiService? apiService,
   DatabaseService? databaseService,
   ValueNotifier<bool>? highContrastNotifier,
+  ValueNotifier<bool>? largeTextNotifier,
   CameraImageSource? glassesCamera,
   VoiceFeedbackService? voice,
   ManagedVoiceInput? voiceInput,
@@ -147,6 +148,7 @@ GoRouter createAppRouter({
         builder: (_, _) => SettingsScreen(
           databaseService: databaseService,
           highContrastNotifier: highContrastNotifier,
+          largeTextNotifier: largeTextNotifier,
           deviceRuntime: deviceRuntime,
         ),
       ),

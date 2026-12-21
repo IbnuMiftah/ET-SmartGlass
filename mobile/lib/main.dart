@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'core/router/app_router.dart';
+import 'core/constants/app_constants.dart';
 import 'core/services/database_service.dart';
 import 'core/services/performance_metrics.dart';
 import 'features/development/performance_screen.dart'
@@ -18,9 +19,15 @@ import 'features/voice/services/voice_feedback_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final highContrastNotifier = ValueNotifier<bool>(false);
+  final largeTextNotifier = ValueNotifier<bool>(false);
   try {
     highContrastNotifier.value = await DatabaseService.instance
         .isHighContrastEnabled();
+    largeTextNotifier.value =
+        await DatabaseService.instance.getPreference(
+          AppConstants.prefLargeAppText,
+        ) ==
+        'true';
   } catch (e) {
     debugPrint('Startup preference load skipped: $e');
   }
@@ -51,8 +58,10 @@ Future<void> main() async {
   runApp(
     ETSmartGlassApp(
       highContrastNotifier: highContrastNotifier,
+      largeTextNotifier: largeTextNotifier,
       router: createAppRouter(
         highContrastNotifier: highContrastNotifier,
+        largeTextNotifier: largeTextNotifier,
         voice: voice,
         voiceInput: voiceInput,
         deviceRuntime: runtime,
@@ -63,34 +72,40 @@ Future<void> main() async {
 
 class ETSmartGlassApp extends StatelessWidget {
   final ValueNotifier<bool>? highContrastNotifier;
+  final ValueNotifier<bool>? largeTextNotifier;
   final GoRouter? router;
 
-  const ETSmartGlassApp({super.key, this.highContrastNotifier, this.router});
+  const ETSmartGlassApp({
+    super.key,
+    this.highContrastNotifier,
+    this.largeTextNotifier,
+    this.router,
+  });
 
   @override
   Widget build(BuildContext context) {
     final activeRouter = router ?? appRouter;
-    final notifier = highContrastNotifier;
-
-    if (notifier == null) {
-      return MaterialApp.router(
+    return ListenableBuilder(
+      listenable: Listenable.merge([highContrastNotifier, largeTextNotifier]),
+      builder: (_, _) => MaterialApp.router(
         title: 'ET-SmartGlass',
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
+        theme: AppTheme.themeFor(
+          highContrast: highContrastNotifier?.value ?? false,
+        ),
         routerConfig: activeRouter,
-      );
-    }
-
-    return ValueListenableBuilder<bool>(
-      valueListenable: notifier,
-      builder: (_, highContrast, _) {
-        return MaterialApp.router(
-          title: 'ET-SmartGlass',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.themeFor(highContrast: highContrast),
-          routerConfig: activeRouter,
-        );
-      },
+        builder: (context, child) {
+          final content = child ?? const SizedBox.shrink();
+          if (largeTextNotifier?.value != true) return content;
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              textScaler: media.textScaler.clamp(minScaleFactor: 1.25),
+            ),
+            child: content,
+          );
+        },
+      ),
     );
   }
 }
