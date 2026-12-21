@@ -6,6 +6,7 @@ import 'package:et_smartglass/core/constants/route_constants.dart';
 import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/integration_interfaces.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
+import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
 import 'package:et_smartglass/models/health_response.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -53,16 +54,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() => _listening = true);
     try {
-      await widget.voiceFeedback?.stop();
+      final playback = widget.voiceFeedback;
+      if (playback is VoiceFeedbackService) {
+        if (!await playback.prepareForVoiceInput()) {
+          throw const VoiceInputException(
+            'Wait for the current alert to finish before using a voice command.',
+          );
+        }
+      } else {
+        await playback?.stop();
+      }
       if (!mounted || attempt != _voiceGeneration) return;
-      final command = await input.listenForCommand();
+      final command = input is SpokenCommandInput
+          ? await (input as SpokenCommandInput).listenForSpokenCommand()
+          : await input.listenForCommand().then(
+              (type) => type == null ? null : SpokenCommand(type),
+            );
       if (!mounted ||
           attempt != _voiceGeneration ||
           command == null ||
           ModalRoute.of(context)?.isCurrent != true) {
         return;
       }
-      final route = switch (command) {
+      final route = switch (command.type) {
         VoiceCommand.describe => RouteConstants.describe,
         VoiceCommand.ask => RouteConstants.ask,
         VoiceCommand.read => RouteConstants.read,
@@ -72,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (route == null) {
         await widget.voiceFeedback?.stop();
       } else {
-        unawaited(context.push<void>(route));
+        unawaited(context.push<void>(route, extra: command.destination));
       }
     } on VoiceInputException catch (error) {
       if (mounted &&

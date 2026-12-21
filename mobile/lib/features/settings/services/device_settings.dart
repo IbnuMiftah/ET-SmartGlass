@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
+import 'package:et_smartglass/features/navigation/services/place_search.dart';
 
 /// Device configuration saved together as one preference value.
 class DeviceSettings {
@@ -13,6 +14,7 @@ class DeviceSettings {
   final String bleDefinition;
   final GlassesBleProfile? bleProfile;
   final Uri? walkingEndpoint;
+  final Uri? placeSearchEndpoint;
 
   const DeviceSettings._(
     this.cameraEndpoint,
@@ -20,6 +22,7 @@ class DeviceSettings {
     this.bleDefinition,
     this.bleProfile,
     this.walkingEndpoint,
+    this.placeSearchEndpoint,
   );
 
   factory DeviceSettings.validate({
@@ -27,6 +30,7 @@ class DeviceSettings {
     String timeout = '8',
     String ble = '',
     String walking = '',
+    String placeSearch = '',
   }) {
     final seconds = int.tryParse(timeout.trim());
     if (seconds == null || seconds < 1 || seconds > 60) {
@@ -39,6 +43,7 @@ class DeviceSettings {
       definition,
       _ble(definition),
       _walking(walking),
+      _placeSearch(placeSearch),
     );
   }
 
@@ -50,6 +55,7 @@ class DeviceSettings {
     ),
     String ble = const String.fromEnvironment('GLASSES_BLE_PROFILE'),
     String walking = const String.fromEnvironment('PEDESTRIAN_ROUTE_URL'),
+    String placeSearch = const String.fromEnvironment('PLACE_SEARCH_URL'),
   }) {
     T? valid<T>(T? Function() read) {
       try {
@@ -69,6 +75,7 @@ class DeviceSettings {
       profile == null ? '' : ble.trim(),
       profile,
       valid(() => _walking(walking)),
+      valid(() => _placeSearch(placeSearch)),
     );
   }
 
@@ -90,6 +97,16 @@ class DeviceSettings {
             endpoint.host.isEmpty ||
             !endpoint.hasAbsolutePath)) {
       throw const FormatException('Use the HTTPS Valhalla route endpoint.');
+    }
+    return endpoint;
+  }
+
+  static Uri? _placeSearch(String text) {
+    final endpoint = _endpoint(text);
+    if (endpoint != null && !NominatimPlaceSearch.isValidEndpoint(endpoint)) {
+      throw const FormatException(
+        'Use an HTTPS Nominatim-compatible place search endpoint.',
+      );
     }
     return endpoint;
   }
@@ -126,7 +143,13 @@ class DeviceSettings {
   }
 
   static DeviceSettings decode(String text) {
-    return switch (jsonDecode(text)) {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map ||
+        (decoded.containsKey('placeSearch') &&
+            decoded['placeSearch'] is! String)) {
+      throw const FormatException('Invalid device settings.');
+    }
+    return switch (decoded) {
       {
         'camera': final String camera,
         'timeout': final int seconds,
@@ -138,6 +161,7 @@ class DeviceSettings {
           timeout: '$seconds',
           ble: ble,
           walking: walking,
+          placeSearch: decoded['placeSearch'] as String? ?? '',
         ),
       _ => throw const FormatException('Invalid device settings.'),
     };
@@ -148,6 +172,7 @@ class DeviceSettings {
     timeout: '$cameraTimeoutSeconds',
     ble: bleDefinition,
     walking: walkingEndpoint?.toString() ?? '',
+    placeSearch: placeSearchEndpoint?.toString() ?? '',
   );
 
   String encode() => jsonEncode({
@@ -155,5 +180,6 @@ class DeviceSettings {
     'timeout': cameraTimeoutSeconds,
     'ble': bleDefinition,
     'walking': walkingEndpoint?.toString() ?? '',
+    'placeSearch': placeSearchEndpoint?.toString() ?? '',
   });
 }

@@ -103,3 +103,25 @@ Before supervised campus walking:
 No live provider or on-campus route was verified by the local fixture tests.
 Run `flutter test test/features/navigation/route_readiness_test.dart` from
 `mobile/` to repeat the sample request contract and opt-in checks offline.
+
+### Place names and voice
+
+Apply an HTTPS Nominatim-compatible search endpoint in **Device integration**
+or set `PLACE_SEARCH_URL` for a build. There is no bundled provider. Check
+the operator's terms, credentials policy, coverage, and attribution before
+using it. Enter its search endpoint without embedded credentials, query
+parameters or fragments. The application identifies itself in requests and
+shows OpenStreetMap contributor attribution for this compatible service.
+
+Say “Navigate to Addis Ababa University” in Home's **Voice command** or use
+**Dictate place name** in Navigate. The spoken name fills an editable field.
+Review it, allow the individual search request and tap **Search for place**.
+The selected provider receives only the submitted place text, never the
+phone's location from this search. Provider logs are subject to its policy.
+Avoid entering private addresses or other sensitive details in place searches.
+The app uses no autocomplete and limits requests to one per second or less.
+
+Choose a result and confirm it before routing starts. You can also enter
+latitude and longitude manually and confirm those coordinates. Confirmation
+sends the current phone location and selected destination to the configured
+walking route provider. Search text and results stay in the open screen.

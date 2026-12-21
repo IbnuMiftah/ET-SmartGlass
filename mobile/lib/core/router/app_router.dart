@@ -15,6 +15,7 @@ import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_control
 import 'package:et_smartglass/features/camera/screens/camera_screen.dart';
 import 'package:et_smartglass/features/home/screens/home_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/navigation_screen.dart';
+import 'package:et_smartglass/features/navigation/services/place_search.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
@@ -34,6 +35,7 @@ GoRouter createAppRouter({
   GlassesBleController? glassesBle,
   ObstacleAlertController? obstacleAlerts,
   DeviceRuntime? deviceRuntime,
+  PlaceSearchSource? placeSearch,
 }) {
   Widget deviceView(Widget Function() build) {
     final device = deviceRuntime;
@@ -114,9 +116,15 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.navigation,
-        builder: (_, _) => deviceView(
+        builder: (_, state) => deviceView(
           () => NavigationScreen(
             key: ValueKey(deviceRuntime?.settings.walkingEndpoint),
+            placeSearch: deviceRuntime == null
+                ? placeSearch
+                : deviceRuntime.placeSearch,
+            initialPlace: state.extra is String ? state.extra as String : null,
+            voiceInput: voiceInput,
+            voice: voice,
             createController: deviceRuntime == null
                 ? createNavigationController
                 : deviceRuntime.createNavigation,
