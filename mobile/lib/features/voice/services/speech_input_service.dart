@@ -26,6 +26,30 @@ enum VoiceCommand {
   }
 }
 
+class SpokenCommand {
+  final VoiceCommand type;
+  final String? destination;
+
+  const SpokenCommand(this.type, {this.destination});
+
+  static SpokenCommand? parse(String transcript) {
+    final simple = VoiceCommand.parse(transcript);
+    if (simple != null) return SpokenCommand(simple);
+    final phrase = transcript.trim().replaceFirst(RegExp(r'[!?]+$'), '').trim();
+    final match = RegExp(
+      r'^navigate\s+to\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(phrase);
+    final place = match?.group(1)?.trim();
+    if (place == null || place.isEmpty || place.length > 120) return null;
+    return SpokenCommand(VoiceCommand.navigate, destination: place);
+  }
+}
+
+abstract interface class SpokenCommandInput {
+  Future<SpokenCommand?> listenForSpokenCommand();
+}
+
 class VoiceInputException implements Exception {
   final String message;
 
@@ -38,7 +62,7 @@ abstract interface class ManagedVoiceInput implements VoiceInputPort {
 }
 
 /// One push-to-talk session at a time using the phone's installed recognizer.
-class SpeechInputService implements ManagedVoiceInput {
+class SpeechInputService implements ManagedVoiceInput, SpokenCommandInput {
   final SpeechToText _speech;
   Completer<String?>? _current;
   Timer? _deadline;
@@ -50,13 +74,17 @@ class SpeechInputService implements ManagedVoiceInput {
   Future<String?> listenForQuestion() => _listen(ListenMode.dictation);
 
   @override
-  Future<VoiceCommand?> listenForCommand() async {
+  Future<VoiceCommand?> listenForCommand() async =>
+      (await listenForSpokenCommand())?.type;
+
+  @override
+  Future<SpokenCommand?> listenForSpokenCommand() async {
     final text = await _listen(ListenMode.confirmation);
     if (text == null) return null;
-    final command = VoiceCommand.parse(text);
+    final command = SpokenCommand.parse(text);
     if (command == null) {
       throw const VoiceInputException(
-        'Say Describe, Ask, Read, Navigate, or Stop speech.',
+        'Say Describe, Ask, Read, Navigate, Navigate to a place, or Stop speech.',
       );
     }
     return command;

@@ -11,6 +11,7 @@ import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.d
 import 'package:et_smartglass/features/camera/services/android_camera_access.dart';
 import 'package:et_smartglass/features/camera/services/camera_link_monitor.dart';
 import 'package:et_smartglass/features/navigation/services/phone_walking_location.dart';
+import 'package:et_smartglass/features/navigation/services/place_search.dart';
 import 'package:et_smartglass/features/navigation/services/valhalla_pedestrian_routes.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/settings/services/device_settings.dart';
@@ -33,6 +34,7 @@ class DeviceRuntime extends ChangeNotifier {
   GlassesBleController? ble;
   ObstacleAlertController? obstacleAlerts;
   ValhallaPedestrianRoutes? _routes;
+  NominatimPlaceSearch? placeSearch;
   Future<void> _pending = Future.value();
   bool _disposed = false;
 
@@ -138,6 +140,11 @@ class DeviceRuntime extends ChangeNotifier {
           ? ValhallaPedestrianRoutes(endpoint)
           : null;
     }
+    if (first || old.placeSearchEndpoint != next.placeSearchEndpoint) {
+      placeSearch?.dispose();
+      final endpoint = next.placeSearchEndpoint;
+      placeSearch = endpoint == null ? null : NominatimPlaceSearch(endpoint);
+    }
     if (!first) notifyListeners();
   }
 
@@ -155,6 +162,7 @@ class DeviceRuntime extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    placeSearch?.dispose();
     cameraMonitor?.dispose();
     obstacleAlerts?.dispose();
     ble?.dispose();

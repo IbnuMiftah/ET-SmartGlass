@@ -18,6 +18,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
   final _timeout = TextEditingController();
   final _ble = TextEditingController();
   final _walking = TextEditingController();
+  final _placeSearch = TextEditingController();
   bool _saving = false;
   String? _message;
 
@@ -33,6 +34,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     _timeout.text = '${config.cameraTimeoutSeconds}';
     _ble.text = config.bleDefinition;
     _walking.text = config.walkingEndpoint?.toString() ?? '';
+    _placeSearch.text = config.placeSearchEndpoint?.toString() ?? '';
   }
 
   Future<void> _save({required bool reset}) async {
@@ -51,6 +53,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
             timeout: _timeout.text,
             ble: _ble.text,
             walking: _walking.text,
+            placeSearch: _placeSearch.text,
           ),
         );
       }
@@ -87,6 +90,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     _timeout.dispose();
     _ble.dispose();
     _walking.dispose();
+    _placeSearch.dispose();
     super.dispose();
   }
 
@@ -136,6 +140,14 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'HTTPS Valhalla route URL',
+              ),
+            ),
+            TextField(
+              controller: _placeSearch,
+              enabled: !_saving,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'HTTPS place search URL',
               ),
             ),
             const SizedBox(height: 16),

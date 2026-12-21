@@ -130,6 +130,23 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
     if (!_pump()) notifyListeners();
   }
 
+  /// Makes room for push-to-talk only when no safety speech needs playback.
+  Future<bool> prepareForVoiceInput() async {
+    bool hasSafety() =>
+        _playingEntry?.utterance.priority == VoicePriority.safety ||
+        activeUtterance?.priority == VoicePriority.safety ||
+        _pending.any(
+          (entry) => entry.utterance.priority == VoicePriority.safety,
+        );
+
+    if (_disposed || hasSafety()) return false;
+    if (activeUtterance != null || _pending.isNotEmpty) await stop();
+    return !_disposed &&
+        !hasSafety() &&
+        _stopInProgress == null &&
+        _playingEntry == null;
+  }
+
   @override
   Future<void> stop() async {
     if (_disposed) return;
