@@ -148,3 +148,11 @@ original route can resume guidance. After the cooldown, sustained deviation
 may trigger a further attempt. The confirmed destination is kept for the
 current session. Test these prototype distances and timing on a supervised
 campus walk. The app does not certify crossings or path safety.
+
+### Accessibility settings
+
+**Settings** can raise the app's minimum text scale and use a high-contrast
+palette. Higher Android text scaling still applies. Keyboard focus is marked
+with a wider outline. The Home menu puts Navigate first among its shortcuts.
+Verify focus order, Android TalkBack announcements, large-text scrolling and
+Bluetooth earbud behavior on the target phone before field use.

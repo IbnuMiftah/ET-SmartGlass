@@ -158,10 +158,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'What would you like to do?',
-                  style: theme.textTheme.headlineMedium,
-                  textAlign: TextAlign.center,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'What would you like to do?',
+                    style: theme.textTheme.headlineMedium,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
                 const SizedBox(height: 20),
                 _BackendStatusCard(
@@ -182,6 +185,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 16),
                 ],
                 _FeatureButton(
+                  icon: Icons.navigation,
+                  label: 'Navigate',
+                  hint: 'Get walking directions to a destination',
+                  onTap: () => context.push(RouteConstants.navigation),
+                ),
+                _FeatureButton(
                   icon: Icons.visibility,
                   label: 'Describe',
                   hint: 'Describe your surroundings using AI',
@@ -198,12 +207,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: 'Read',
                   hint: 'Read text from signs, labels, or documents',
                   onTap: () => context.push(RouteConstants.read),
-                ),
-                _FeatureButton(
-                  icon: Icons.navigation,
-                  label: 'Navigate',
-                  hint: 'Get walking directions to a destination',
-                  onTap: () => context.push(RouteConstants.navigation),
                 ),
                 _FeatureButton(
                   icon: Icons.camera_alt,
@@ -316,8 +319,6 @@ class _FeatureButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      button: true,
-      label: label,
       hint: hint,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 16),
