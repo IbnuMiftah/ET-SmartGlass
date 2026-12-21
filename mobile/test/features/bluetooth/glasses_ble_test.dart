@@ -466,6 +466,67 @@ void main() {
     }
   });
 
+  test(
+    'optional sequences ignore duplicates and replayed clear until the next link',
+    () async {
+      final transport = _BleTransport();
+      final configured = GlassesBleProfile.fromJson(
+        _profileJson.replaceFirst(
+          '"healthField": "status"',
+          '"healthField": "status", "sequenceField": "readingNumber"',
+        ),
+      );
+      var now = epoch;
+      final ble = GlassesBleController(
+        transport: transport,
+        profile: configured,
+        retryDelay: Duration.zero,
+        clock: () => now,
+      );
+      final alerts = ObstacleAlertController(
+        telemetryPort: ble,
+        clock: () => now,
+      );
+      try {
+        await ble.discover();
+        transport.peers.add(const GlassesBlePeer('fixture', 'Test glasses'));
+        await ble.connect(ble.peers.single);
+        transport.links.single.add(GlassesBleLink.connected);
+        transport.packets.single.add(
+          utf8.encode('{"proximity":"close","battery":30,"readingNumber":5}'),
+        );
+        await pumpEventQueue();
+        final accepted = alerts.state.latestValidReading;
+        now = now.add(const Duration(seconds: 1));
+        transport.packets.single.add(
+          utf8.encode('{"proximity":"ok","battery":95,"readingNumber":5}'),
+        );
+        transport.packets.single.add(
+          utf8.encode('{"proximity":"ok","battery":90,"readingNumber":3}'),
+        );
+        await pumpEventQueue();
+        expect(alerts.state.status, ObstacleAlertStatus.danger);
+        expect(alerts.state.latestValidReading, same(accepted));
+        expect(ble.health?.batteryPercent, 30);
+
+        transport.links.first.add(GlassesBleLink.disconnected);
+        await pumpEventQueue();
+        transport.links.last.add(GlassesBleLink.connected);
+        expect(alerts.state.latestValidReading, isNull);
+        transport.packets.last.add(
+          utf8.encode('{"proximity":"ok","readingNumber":1}'),
+        );
+        await pumpEventQueue();
+        expect(alerts.state.status, ObstacleAlertStatus.clear);
+      } finally {
+        alerts.dispose();
+        ble.dispose();
+        await pumpEventQueue();
+        await transport.close();
+      }
+    },
+  );
+
   test('bounds repeated failed notification subscriptions', () async {
     final transport = _BleTransport();
     final ble = GlassesBleController(

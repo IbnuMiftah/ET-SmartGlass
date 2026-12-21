@@ -65,3 +65,10 @@ For a provisional millimeter fixture only, one can use
 values or detection thresholds. A fresh explicit fault is announced even
 before the first valid reading, and escalation to danger can interrupt a
 stale caution from the same source.
+
+When firmware supplies monotonically increasing nonnegative integer sequence
+numbers, set `sequenceField` to its confirmed field name. The app drops
+duplicate and lower numbers before applying telemetry or extending freshness.
+The sequence restarts on a new BLE link. Omit this setting for existing
+unsequenced fixtures. Phone receipt timestamps alone cannot detect delayed
+transport frames that firmware did not number.

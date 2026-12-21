@@ -29,6 +29,7 @@ class GlassesBleProfile {
   final double? maximumDistanceMeters;
   final String? batteryField;
   final String? healthField;
+  final String? sequenceField;
   final Set<String> faultHealthValues;
 
   const GlassesBleProfile._({
@@ -43,6 +44,7 @@ class GlassesBleProfile {
     this.maximumDistanceMeters,
     required this.batteryField,
     required this.healthField,
+    required this.sequenceField,
     required this.faultHealthValues,
   });
 
@@ -150,6 +152,9 @@ class GlassesBleProfile {
       healthField: config.containsKey('healthField')
           ? requiredField('healthField')
           : null,
+      sequenceField: config.containsKey('sequenceField')
+          ? requiredField('sequenceField')
+          : null,
       faultHealthValues: Set.unmodifiable(faultValues),
     );
   }
@@ -159,12 +164,34 @@ class GlassesBleProfile {
     DateTime receivedAt, {
     required bool simulated,
   }) {
+    return parseCurrent(
+      bytes,
+      receivedAt,
+      simulated: simulated,
+      acceptSequence: (_) => true,
+    )!;
+  }
+
+  GlassesTelemetryPacket? parseCurrent(
+    List<int> bytes,
+    DateTime receivedAt, {
+    required bool simulated,
+    required bool Function(int) acceptSequence,
+  }) {
     if (bytes.isEmpty || bytes.length > 4096) {
       throw const FormatException('Missing or oversized BLE telemetry.');
     }
     final payload = jsonDecode(utf8.decode(bytes));
     if (payload is! Map<String, dynamic>) {
       throw const FormatException('Expected a BLE telemetry object.');
+    }
+    final sequenceKey = sequenceField;
+    if (sequenceKey != null) {
+      final sequence = payload[sequenceKey];
+      if (sequence is! int || sequence < 0 || sequence > 0x1fffffffffffff) {
+        throw const FormatException('Invalid monotonic BLE sequence.');
+      }
+      if (!acceptSequence(sequence)) return null;
     }
     final rawWarning = payload[warningField];
     final level = rawWarning is String || rawWarning is num

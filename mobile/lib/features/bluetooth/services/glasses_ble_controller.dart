@@ -41,6 +41,7 @@ class GlassesBleController extends ChangeNotifier
   int? _initialConnection;
   int? _reconnection;
   int? _lastPacket;
+  int? _lastSequence;
   int? _linkedAt;
   bool _connected = false;
   bool _hadSuccessfulLink = false;
@@ -208,7 +209,18 @@ class GlassesBleController extends ChangeNotifier
     _lastPacket = metrics?.mark();
     GlassesDeviceHealth? nextHealth;
     try {
-      final packet = profile.parse(bytes, receivedAt, simulated: isSimulated);
+      final packet = profile.parseCurrent(
+        bytes,
+        receivedAt,
+        simulated: isSimulated,
+        acceptSequence: (sequence) {
+          final previous = _lastSequence;
+          if (previous != null && sequence <= previous) return false;
+          _lastSequence = sequence;
+          return true;
+        },
+      );
+      if (packet == null) return;
       if (packet.reading.isValid) _retries = 0;
       nextHealth = packet.health;
       _readings.add(packet.reading);
@@ -291,6 +303,7 @@ class GlassesBleController extends ChangeNotifier
     final link = _link;
     _packets = null;
     _lastPacket = null;
+    _lastSequence = null;
     _linkedAt = null;
     _link = null;
     health = null;
