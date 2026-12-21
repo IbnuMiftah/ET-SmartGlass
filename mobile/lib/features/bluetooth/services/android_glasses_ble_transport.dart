@@ -28,13 +28,11 @@ class AndroidGlassesBleTransport implements GlassesBleTransport {
         ? [Permission.locationWhenInUse]
         : [Permission.bluetoothScan, Permission.bluetoothConnect];
     final results = await permissions.request();
-    if (results.values.any((permission) => !permission.isGranted)) {
-      throw GlassesBleException(
-        _requiresLocation
-            ? 'Android requires location permission to discover Bluetooth devices.'
-            : 'Allow Nearby Devices access to discover the glasses.',
-      );
-    }
+    validatePermissionResults(
+      permissions,
+      results,
+      requiresLocation: _requiresLocation,
+    );
     final status = await _ble.statusStream
         .timeout(const Duration(seconds: 5))
         .firstWhere((status) => status != BleStatus.unknown);
@@ -55,6 +53,32 @@ class AndroidGlassesBleTransport implements GlassesBleTransport {
           'Bluetooth is unavailable or permission was denied.',
         );
     }
+  }
+
+  static void validatePermissionResults(
+    Iterable<Permission> requested,
+    Map<Permission, PermissionStatus> results, {
+    required bool requiresLocation,
+  }) {
+    if (requested.every(
+      (permission) => results[permission]?.isGranted == true,
+    )) {
+      return;
+    }
+    if (requested.any(
+      (permission) => results[permission]?.isPermanentlyDenied == true,
+    )) {
+      throw GlassesBleException(
+        requiresLocation
+            ? 'Allow location access in this app’s Android settings to discover glasses.'
+            : 'Allow Nearby Devices in this app’s Android settings to discover glasses.',
+      );
+    }
+    throw GlassesBleException(
+      requiresLocation
+          ? 'Android requires location permission to discover Bluetooth devices.'
+          : 'Allow Nearby Devices access to discover the glasses.',
+    );
   }
 
   @override

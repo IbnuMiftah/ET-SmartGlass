@@ -72,3 +72,7 @@ duplicate and lower numbers before applying telemetry or extending freshness.
 The sequence restarts on a new BLE link. Omit this setting for existing
 unsequenced fixtures. Phone receipt timestamps alone cannot detect delayed
 transport frames that firmware did not number.
+
+Discovery requires a grant for every requested Android permission. A
+permanent denial directs the user to the app settings instead of silently
+scanning. Automatic reconnect attempts never open a permission dialog.
