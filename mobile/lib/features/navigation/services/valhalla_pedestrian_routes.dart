@@ -30,19 +30,24 @@ class ValhallaPedestrianRoutes implements PedestrianRouteSource {
   Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination) async {
     final response = await _dio.postUri<Object?>(
       endpoint,
-      data: {
-        'locations': [
-          {'lat': origin.latitude, 'lon': origin.longitude},
-          {'lat': destination.latitude, 'lon': destination.longitude},
-        ],
-        'costing': 'pedestrian',
-        'shape_format': 'polyline6',
-        'units': 'kilometers',
-        'language': 'en-US',
-      },
+      data: requestBody(origin, destination),
     );
     return parseSteps(response.data);
   }
+
+  static Map<String, Object> requestBody(
+    GeoPoint origin,
+    GeoPoint destination,
+  ) => {
+    'locations': [
+      {'lat': origin.latitude, 'lon': origin.longitude},
+      {'lat': destination.latitude, 'lon': destination.longitude},
+    ],
+    'costing': 'pedestrian',
+    'shape_format': 'polyline6',
+    'units': 'kilometers',
+    'language': 'en-US',
+  };
 
   static List<WalkingStep> parseSteps(Object? data) {
     if (data case {'trip': {'status': 0, 'legs': final List<Object?> legs}}) {
