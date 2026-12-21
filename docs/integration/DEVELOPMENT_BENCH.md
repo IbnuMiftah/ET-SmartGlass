@@ -39,3 +39,14 @@ measurements. **Clear measurements** resets the view.
 - GPS shows reported accuracy and the gap between streamed location fixes.
   Unusable fixes are marked unsuccessful. Walk a surveyed segment to compare
   position accuracy and stability in the field.
+
+### Optional Android audio
+
+In the debug bench enable **Hear simulated speech** to use Android's
+installed TTS voice. Connect the simulated glasses, choose **Play simulated
+scene**, then use the adjacent **Trigger simulated danger now** control.
+The simulated safety queue interrupts the simulated scene. Every audible
+fixture is prefixed with “Simulation.” Live navigation and live safety have
+priority at the actual output. Audible simulation is muted when live glasses
+or another live utterance is active. Turning audio off, leaving the bench or
+using its stop control cancels only the bench's own output.

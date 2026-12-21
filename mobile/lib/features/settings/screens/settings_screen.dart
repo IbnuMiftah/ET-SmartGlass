@@ -223,7 +223,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (developmentToolsEnabled) ...[
               OutlinedButton(
                 onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const SimulatorScreen()),
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        SimulatorScreen(runtime: widget.deviceRuntime),
+                  ),
                 ),
                 child: const Text('Simulated glasses bench'),
               ),

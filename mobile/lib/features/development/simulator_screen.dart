@@ -5,19 +5,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/features/bluetooth/widgets/obstacle_alert_banner.dart';
 import 'package:et_smartglass/features/development/glasses_simulator.dart';
 import 'package:et_smartglass/features/development/performance_screen.dart';
+import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 
 class SimulatorScreen extends StatefulWidget {
-  const SimulatorScreen({super.key});
+  final DeviceRuntime? runtime;
+
+  const SimulatorScreen({super.key, this.runtime});
 
   @override
   State<SimulatorScreen> createState() => _SimulatorScreenState();
 }
 
 class _SimulatorScreenState extends State<SimulatorScreen> {
-  final _sim = GlassesSimulator();
+  late final _sim = GlassesSimulator(
+    audibleVoice: widget.runtime?.voice,
+    liveGlassesIdle: () => widget.runtime?.ble?.selected == null,
+  );
   File? _still;
   bool _capturing = false;
   String? _error;
+  bool _audioChanging = false;
 
   Future<void> _sample({bool fail = false}) async {
     final previous = _still;
@@ -43,6 +50,15 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       }
     } finally {
       if (mounted) setState(() => _capturing = false);
+    }
+  }
+
+  Future<void> _audible(bool enabled) async {
+    setState(() => _audioChanging = true);
+    try {
+      await _sim.audible(enabled);
+    } finally {
+      if (mounted) setState(() => _audioChanging = false);
     }
   }
 
@@ -79,8 +95,17 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                'Development only. Camera, Bluetooth and speech playback are simulated in this session.',
+                'Development only. Camera, Bluetooth, position and routing are simulated. Optional audio uses the phone speaker or selected output.',
               ),
+              if (_sim.audio case final audio?)
+                SwitchListTile(
+                  title: const Text('Hear simulated speech'),
+                  subtitle: const Text(
+                    'Simulated speech is prefixed and yields to real alerts. It is muted while live glasses or other speech are active.',
+                  ),
+                  value: audio.enabled,
+                  onChanged: _audioChanging ? null : _audible,
+                ),
               Wrap(
                 spacing: 8,
                 children: [
@@ -134,12 +159,24 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                 spacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: () =>
-                        _sim.voice.speak('Simulated scene description.'),
+                    onPressed: () => _sim.voice.speak(
+                      List.filled(
+                        6,
+                        'This is a simulated scene description for the speech interruption exercise.',
+                      ).join(' '),
+                    ),
                     child: const Text('Play simulated scene'),
                   ),
                   OutlinedButton(
-                    onPressed: _sim.finishSpeech,
+                    onPressed: _sim.alerts.state.isConnected
+                        ? () => _sim.sendLevel('danger', distance: 0.6)
+                        : null,
+                    child: const Text('Trigger simulated danger now'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _sim.audio?.enabled == true
+                        ? null
+                        : _sim.finishSpeech,
                     child: const Text('Complete playback'),
                   ),
                   OutlinedButton(
@@ -148,8 +185,15 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                   ),
                 ],
               ),
-              Text('Simulated playback: ${_sim.engine.activeText ?? 'Idle'}'),
-              Text('Engine stop calls: ${_sim.engine.stopCount}'),
+              Text(
+                'Simulated playback: ${_sim.voice.activeUtterance?.text ?? 'Idle'}',
+              ),
+              if (_sim.audio?.mutedByLiveActivity == true)
+                const Text(
+                  'Simulated audio was muted while the live services were busy.',
+                ),
+              if (_sim.audio?.enabled != true)
+                Text('Visual engine stop calls: ${_sim.engine.stopCount}'),
               OutlinedButton(
                 onPressed: _capturing ? null : _sample,
                 child: const Text('Capture simulated still'),

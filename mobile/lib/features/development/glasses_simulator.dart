@@ -9,6 +9,7 @@ import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
+import 'package:et_smartglass/features/development/simulator_audio.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
@@ -26,6 +27,7 @@ class GlassesSimulator {
   final PerformanceMetrics metrics = PerformanceMetrics();
   final FakeSpeechEngine engine = FakeSpeechEngine();
   late final VoiceFeedbackService voice;
+  late final SimulatorAudio? audio;
   late final GlassesBleController ble;
   late final ObstacleAlertController alerts;
   late final GlassesSnapshotClient camera;
@@ -33,8 +35,19 @@ class GlassesSimulator {
   bool _failNextStill = false;
   bool _disposed = false;
 
-  GlassesSimulator({Duration retryDelay = const Duration(milliseconds: 400)}) {
-    voice = VoiceFeedbackService(engine: engine, metrics: metrics);
+  GlassesSimulator({
+    Duration retryDelay = const Duration(milliseconds: 400),
+    VoiceFeedbackService? audibleVoice,
+    bool Function()? liveGlassesIdle,
+  }) {
+    audio = audibleVoice == null
+        ? null
+        : SimulatorAudio(
+            live: audibleVoice,
+            visual: engine,
+            liveGlassesIdle: liveGlassesIdle ?? () => false,
+          );
+    voice = VoiceFeedbackService(engine: audio ?? engine, metrics: metrics);
     ble = GlassesBleController(
       transport: _transport,
       profile: GlassesBleProfile.fromJson(_definition),
@@ -93,6 +106,13 @@ class GlassesSimulator {
   }
 
   void invalidReading() => _transport.packets?.add([0xff]);
+
+  Future<void> audible(bool enabled) async {
+    final adapter = audio;
+    if (adapter == null || adapter.enabled == enabled) return;
+    await voice.stop();
+    if (!_disposed) adapter.enabled = enabled;
+  }
 
   void finishSpeech() {
     final count = engine.trackedCallCount;
