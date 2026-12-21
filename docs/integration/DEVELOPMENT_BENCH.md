@@ -50,3 +50,22 @@ fixture is prefixed with “Simulation.” Live navigation and live safety have
 priority at the actual output. Audible simulation is muted when live glasses
 or another live utterance is active. Turning audio off, leaving the bench or
 using its stop control cancels only the bench's own output.
+
+### Fault and recovery exercises
+
+- **Press simulated temple button** captures a fresh generated still through the
+  normal still validator. After **Simulate a failed still**, the preview stays
+  empty until another successful button press. There is no upload. To test an
+  external LAN camera stand-in, use the separate Camera workflow and its
+  configured local still URL.
+- Send a danger reading, then deliver an older clear or repeat the last
+  reading. The older stamped fixture is rejected and the repeated danger
+  stays subject to the normal alert cooldown. The fixture uses phone receipt
+  timestamps and makes no claim about ordering in unconfirmed firmware.
+- Simulate a sensor fault or malformed reading, then send fresh caution to
+  recover. Lose and reconnect the synthetic link to check that a new session
+  awaits another sample.
+- Start a simulated walk, degrade GPS, then restore a good fix at the turn.
+  Switch the simulated routing network off and start another route to see
+  the failure. Restore it and start again. These actions use neither GPS
+  hardware nor a remote routing provider.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -9,7 +10,11 @@ import 'package:et_smartglass/features/bluetooth/services/glasses_ble_controller
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_controller.dart';
+import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
 import 'package:et_smartglass/features/development/simulator_audio.dart';
+import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
+import 'package:et_smartglass/features/navigation/services/walking_navigation_ports.dart';
+import 'package:et_smartglass/models/obstacle_telemetry.dart';
 import 'package:et_smartglass/features/camera/services/glasses_snapshot_client.dart';
 import 'package:et_smartglass/features/voice/services/speech_engine.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
@@ -28,6 +33,9 @@ class GlassesSimulator {
   final FakeSpeechEngine engine = FakeSpeechEngine();
   late final VoiceFeedbackService voice;
   late final SimulatorAudio? audio;
+  final walkingFixture = SimulatorWalkingFixture();
+  late final WalkingNavigationController walking;
+  late final _FixtureReadings _telemetry;
   late final GlassesBleController ble;
   late final ObstacleAlertController alerts;
   late final GlassesSnapshotClient camera;
@@ -48,6 +56,12 @@ class GlassesSimulator {
             liveGlassesIdle: liveGlassesIdle ?? () => false,
           );
     voice = VoiceFeedbackService(engine: audio ?? engine, metrics: metrics);
+    walking = WalkingNavigationController(
+      location: walkingFixture,
+      routes: walkingFixture,
+      voice: voice,
+      metrics: metrics,
+    );
     ble = GlassesBleController(
       transport: _transport,
       profile: GlassesBleProfile.fromJson(_definition),
@@ -55,8 +69,9 @@ class GlassesSimulator {
       retryDelay: retryDelay,
       metrics: metrics,
     );
+    _telemetry = _FixtureReadings(ble);
     alerts = ObstacleAlertController.withSharedVoice(
-      telemetryPort: ble,
+      telemetryPort: _telemetry,
       voiceService: voice,
     );
     camera = GlassesSnapshotClient(
@@ -86,6 +101,8 @@ class GlassesSimulator {
     await ble.connect(_SimulatedBle.peer);
   }
 
+  Future<File> pressTempleButton() => camera.captureSnapshot();
+
   void failNextStill() => _failNextStill = true;
 
   void loseLink() {
@@ -106,6 +123,13 @@ class GlassesSimulator {
   }
 
   void invalidReading() => _transport.packets?.add([0xff]);
+
+  void sensorFault() =>
+      _transport.packets?.add(utf8.encode('{"warning":null,"battery":8}'));
+
+  void delayedClear() => _telemetry.delayedClear();
+
+  void duplicateReading() => _telemetry.duplicate();
 
   Future<void> audible(bool enabled) async {
     final adapter = audio;
@@ -141,7 +165,10 @@ class GlassesSimulator {
 
   void dispose() {
     _disposed = true;
+    walking.dispose();
+    walkingFixture.dispose();
     alerts.dispose();
+    _telemetry.dispose();
     ble.dispose();
     voice.dispose();
     _transport.dispose();
@@ -202,4 +229,88 @@ class _SimulatedBle implements GlassesBleTransport {
       unawaited(stream.close());
     }
   }
+}
+
+class _FixtureReadings implements ObstacleTelemetryPort {
+  final GlassesBleController ble;
+  final _readings = StreamController<ObstacleReading>.broadcast(sync: true);
+  late final StreamSubscription<ObstacleReading> _subscription;
+  ObstacleReading? _last;
+
+  _FixtureReadings(this.ble) {
+    _subscription = ble.obstacleReadingStream.listen((reading) {
+      _last = reading;
+      _readings.add(reading);
+    });
+  }
+
+  @override
+  bool get isSimulated => true;
+
+  @override
+  Stream<bool> get connectionStatusStream => ble.connectionStatusStream;
+
+  @override
+  Stream<ObstacleReading> get obstacleReadingStream => _readings.stream;
+
+  void delayedClear() {
+    final latest = _last;
+    if (latest == null) return;
+    _readings.add(
+      ObstacleReading(
+        distanceMeters: 3,
+        level: ObstacleWarningLevel.clear,
+        receivedAt: latest.receivedAt.subtract(
+          const Duration(milliseconds: 500),
+        ),
+        isSimulated: true,
+      ),
+    );
+  }
+
+  void duplicate() {
+    final latest = _last;
+    if (latest != null) _readings.add(latest);
+  }
+
+  void dispose() {
+    unawaited(_subscription.cancel());
+    unawaited(_readings.close());
+  }
+}
+
+class SimulatorWalkingFixture
+    implements WalkingLocationSource, PedestrianRouteSource {
+  static final origin = GeoPoint(9.010, 38.740);
+  static final turn = GeoPoint(9.011, 38.740);
+  static final destination = GeoPoint(9.011, 38.741);
+  final _fixes = StreamController<LocationFix>.broadcast();
+  bool routingAvailable = true;
+
+  @override
+  Future<LocationFix> current() async => LocationFix(origin, 5, DateTime.now());
+
+  @override
+  Stream<LocationFix> watch() => _fixes.stream;
+
+  @override
+  Future<List<WalkingStep>> route(GeoPoint origin, GeoPoint destination) async {
+    if (!routingAvailable) {
+      throw const WalkingLocationException(
+        'Simulated routing network unavailable.',
+      );
+    }
+    return [
+      WalkingStep('Follow the simulated walkway north.', [origin, turn]),
+      WalkingStep('Turn right on the simulated path.', [turn, destination]),
+    ];
+  }
+
+  void emit({bool reliable = true, bool atTurn = false}) {
+    _fixes.add(
+      LocationFix(atTurn ? turn : origin, reliable ? 5 : 80, DateTime.now()),
+    );
+  }
+
+  void dispose() => unawaited(_fixes.close());
 }

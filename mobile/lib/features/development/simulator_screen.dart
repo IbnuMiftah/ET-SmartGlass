@@ -36,7 +36,7 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
     try {
       if (previous != null) await _sim.camera.release(previous);
       if (fail) _sim.failNextStill();
-      final still = await _sim.camera.captureSnapshot();
+      final still = await _sim.pressTempleButton();
       if (!mounted) {
         await _sim.camera.release(still);
         return;
@@ -90,7 +90,12 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       ),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([_sim.ble, _sim.alerts, _sim.voice]),
+          listenable: Listenable.merge([
+            _sim.ble,
+            _sim.alerts,
+            _sim.voice,
+            _sim.walking,
+          ]),
           builder: (context, _) => ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -149,6 +154,24 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                   ),
                   OutlinedButton(
                     onPressed: _sim.alerts.state.isConnected
+                        ? _sim.sensorFault
+                        : null,
+                    child: const Text('Simulate sensor fault'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _sim.alerts.state.isConnected
+                        ? _sim.delayedClear
+                        : null,
+                    child: const Text('Deliver older simulated clear'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _sim.alerts.state.isConnected
+                        ? _sim.duplicateReading
+                        : null,
+                    child: const Text('Repeat the last simulated reading'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _sim.alerts.state.isConnected
                         ? () => _sim.sendLevel('clear', battery: 8)
                         : null,
                     child: const Text('Low battery'),
@@ -196,12 +219,42 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                 Text('Visual engine stop calls: ${_sim.engine.stopCount}'),
               OutlinedButton(
                 onPressed: _capturing ? null : _sample,
-                child: const Text('Capture simulated still'),
+                child: const Text('Press simulated temple button'),
               ),
               OutlinedButton(
                 onPressed: _capturing ? null : () => _sample(fail: true),
                 child: const Text('Simulate a failed still'),
               ),
+              OutlinedButton(
+                onPressed: () =>
+                    _sim.walking.start(SimulatorWalkingFixture.destination),
+                child: const Text('Start simulated walking route'),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _sim.walkingFixture.emit(reliable: false),
+                    child: const Text('Simulate unreliable GPS'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _sim.walkingFixture.emit(atTurn: true),
+                    child: const Text('Restore GPS at the turn'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      _sim.walkingFixture.routingAvailable =
+                          !_sim.walkingFixture.routingAvailable;
+                    }),
+                    child: Text(
+                      _sim.walkingFixture.routingAvailable
+                          ? 'Simulate routing network loss'
+                          : 'Restore simulated routing network',
+                    ),
+                  ),
+                ],
+              ),
+              Text(_sim.walking.instruction ?? _sim.walking.message),
               if (_error case final error?) Text(error),
               if (_still case final still?)
                 Image.file(still, semanticLabel: 'Synthetic development image'),
