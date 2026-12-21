@@ -22,7 +22,7 @@ import 'package:et_smartglass/features/voice/services/voice_feedback_service.dar
 const _definition = '''
 {"service":"ca5696d0-250d-4817-9f6f-b28a66146250",
 "characteristic":"dcb302f1-97c0-4069-af45-b1db8139aaf3",
-"warningField":"warning","distanceField":"distance","batteryField":"battery",
+"warningField":"warning","distanceField":"distance","batteryField":"battery","healthField":"status",
 "warningCodes":{"clear":"clear","caution":"caution","danger":"danger"}}
 ''';
 
@@ -124,8 +124,11 @@ class GlassesSimulator {
 
   void invalidReading() => _transport.packets?.add([0xff]);
 
-  void sensorFault() =>
-      _transport.packets?.add(utf8.encode('{"warning":null,"battery":8}'));
+  void sensorFault() => _transport.packets?.add(
+    utf8.encode(
+      '{"warning":"clear","distance":3,"battery":8,"status":"fault"}',
+    ),
+  );
 
   void delayedClear() => _telemetry.delayedClear();
 

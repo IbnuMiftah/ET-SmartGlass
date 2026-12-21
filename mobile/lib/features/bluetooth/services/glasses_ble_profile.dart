@@ -24,8 +24,12 @@ class GlassesBleProfile {
   final Map<String, ObstacleWarningLevel> levels;
   final String? distanceField;
   final double metersPerUnit;
+  final Set<num> invalidDistanceValues;
+  final double? minimumDistanceMeters;
+  final double? maximumDistanceMeters;
   final String? batteryField;
   final String? healthField;
+  final Set<String> faultHealthValues;
 
   const GlassesBleProfile._({
     required this.serviceUuid,
@@ -34,8 +38,12 @@ class GlassesBleProfile {
     required this.levels,
     required this.distanceField,
     required this.metersPerUnit,
+    required this.invalidDistanceValues,
+    this.minimumDistanceMeters,
+    this.maximumDistanceMeters,
     required this.batteryField,
     required this.healthField,
+    required this.faultHealthValues,
   });
 
   factory GlassesBleProfile.fromJson(String definition) {
@@ -81,21 +89,68 @@ class GlassesBleProfile {
     if (factor is! num || !factor.isFinite || factor <= 0) {
       throw const FormatException('metersPerUnit must be positive.');
     }
+    final distanceField = config.containsKey('distanceField')
+        ? requiredField('distanceField')
+        : null;
+    final invalidDistances = <num>{};
+    if (config['invalidDistanceValues'] case final List<dynamic> configured) {
+      for (final value in configured) {
+        if (value is! num || !value.isFinite) {
+          throw const FormatException('Invalid distance sentinel.');
+        }
+        invalidDistances.add(value);
+      }
+    } else if (config.containsKey('invalidDistanceValues')) {
+      throw const FormatException('invalidDistanceValues must be a list.');
+    }
+
+    double? distanceLimit(String key) {
+      if (!config.containsKey(key)) return null;
+      final value = config[key];
+      if (value is! num || !value.isFinite || value < 0) {
+        throw const FormatException('Invalid distance range.');
+      }
+      return value.toDouble();
+    }
+
+    final minimum = distanceLimit('minimumDistanceMeters');
+    final maximum = distanceLimit('maximumDistanceMeters');
+    final hasDistanceRules =
+        invalidDistances.isNotEmpty || minimum != null || maximum != null;
+    if ((hasDistanceRules && distanceField == null) ||
+        (minimum != null && maximum != null && minimum > maximum)) {
+      throw const FormatException(
+        'Distance rules require a field and an ordered range.',
+      );
+    }
+    final faultValues = <String>{'fault'};
+    if (config['faultHealthValues'] case final List<dynamic> configured) {
+      for (final item in configured) {
+        if (item is! String || item.trim().isEmpty || item.length > 120) {
+          throw const FormatException('Invalid sensor fault value.');
+        }
+        faultValues.add(item.trim().toLowerCase());
+      }
+    } else if (config.containsKey('faultHealthValues')) {
+      throw const FormatException('faultHealthValues must be a list.');
+    }
     return GlassesBleProfile._(
       serviceUuid: service,
       characteristicUuid: characteristic,
       warningField: requiredField('warningField'),
       levels: Map.unmodifiable(levels),
-      distanceField: config.containsKey('distanceField')
-          ? requiredField('distanceField')
-          : null,
+      distanceField: distanceField,
       metersPerUnit: factor.toDouble(),
+      invalidDistanceValues: Set.unmodifiable(invalidDistances),
+      minimumDistanceMeters: minimum,
+      maximumDistanceMeters: maximum,
       batteryField: config.containsKey('batteryField')
           ? requiredField('batteryField')
           : null,
       healthField: config.containsKey('healthField')
           ? requiredField('healthField')
           : null,
+      faultHealthValues: Set.unmodifiable(faultValues),
     );
   }
 
@@ -112,38 +167,61 @@ class GlassesBleProfile {
       throw const FormatException('Expected a BLE telemetry object.');
     }
     final rawWarning = payload[warningField];
-    final level = levels[rawWarning?.toString()];
+    final level = rawWarning is String || rawWarning is num
+        ? levels[rawWarning.toString()]
+        : null;
     if (level == null) {
       throw const FormatException('Unrecognized obstacle warning level.');
     }
 
     final rawDistance = payload[distanceField];
-    final distance = rawDistance is num ? rawDistance * metersPerUnit : null;
-    if (rawDistance != null &&
-        (distance == null || !distance.isFinite || distance < 0)) {
-      throw const FormatException('Invalid distance.');
-    }
-    final battery = payload[batteryField];
-    if (battery != null && (battery is! int || battery < 0 || battery > 100)) {
-      throw const FormatException('Invalid battery percentage.');
-    }
-    final status = payload[healthField];
-    if (status != null &&
-        (status is! String || status.trim().isEmpty || status.length > 120)) {
-      throw const FormatException('Invalid device status.');
+    final scaled = rawDistance is num ? rawDistance * metersPerUnit : null;
+    final minimum = minimumDistanceMeters;
+    final maximum = maximumDistanceMeters;
+    final strictDistance =
+        invalidDistanceValues.isNotEmpty || minimum != null || maximum != null;
+    final distance =
+        scaled != null &&
+            scaled.isFinite &&
+            scaled >= 0 &&
+            !invalidDistanceValues.contains(rawDistance) &&
+            (minimum == null || scaled >= minimum) &&
+            (maximum == null || scaled <= maximum)
+        ? scaled
+        : null;
+    final rawBattery = payload[batteryField];
+    final battery = rawBattery is int && rawBattery >= 0 && rawBattery <= 100
+        ? rawBattery
+        : null;
+    final rawHealth = payload[healthField];
+    final status =
+        rawHealth is String &&
+            rawHealth.trim().isNotEmpty &&
+            rawHealth.length <= 120
+        ? rawHealth.trim()
+        : null;
+    final healthFieldSupplied =
+        healthField != null && payload.containsKey(healthField);
+    final fault = faultHealthValues.contains(status?.toLowerCase());
+    if (level == ObstacleWarningLevel.clear &&
+        !fault &&
+        (((rawDistance != null || strictDistance) && distance == null) ||
+            (rawBattery != null && battery == null) ||
+            (healthFieldSupplied && status == null))) {
+      throw const FormatException(
+        'Invalid fields for a no-warning sensor reading.',
+      );
     }
 
     return GlassesTelemetryPacket(
       ObstacleReading(
-        level: level,
-        distanceMeters: distance,
+        level: fault && level == ObstacleWarningLevel.clear ? null : level,
+        distanceMeters: fault ? null : distance,
         receivedAt: receivedAt,
         isSimulated: simulated,
+        sensorFault: fault,
       ),
-      GlassesDeviceHealth(
-        batteryPercent: battery as int?,
-        reportedStatus: (status as String?)?.trim(),
-      ),
+      GlassesDeviceHealth(batteryPercent: battery, reportedStatus: status),
     );
   }
 }

@@ -209,11 +209,12 @@ class VoiceFeedbackService extends ChangeNotifier implements VoiceFeedbackPort {
   Future<void> cancelBySource(
     String sourceKey, {
     VoicePriority? priority,
+    bool includePending = true,
   }) async {
     if (_disposed) return;
     final normalizedKey = _normalizeSourceKey(sourceKey);
     if (normalizedKey == null) return;
-    final removed = _removePending(normalizedKey, priority);
+    final removed = includePending && _removePending(normalizedKey, priority);
     final current = _currentEntry;
     if (current != null && _matchesSource(current, normalizedKey, priority)) {
       _generation++;

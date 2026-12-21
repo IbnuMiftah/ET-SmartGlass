@@ -7,6 +7,7 @@ enum ObstacleUnknownReason {
   awaitingReading,
   staleReading,
   invalidReading,
+  sensorFault,
   readingsUnavailable,
 }
 
@@ -19,18 +20,22 @@ class ObstacleReading {
   final ObstacleWarningLevel? level;
   final DateTime receivedAt;
   final bool isSimulated;
+  final bool sensorFault;
 
   const ObstacleReading({
     required this.distanceMeters,
     required this.level,
     required this.receivedAt,
     required this.isSimulated,
+    this.sensorFault = false,
   });
 
   /// Returns true only when [level] is present and any [distanceMeters]
   /// value is a finite non-negative number.
   bool get isValid {
-    if (level == null) return false;
+    if (level == null || (sensorFault && level == ObstacleWarningLevel.clear)) {
+      return false;
+    }
     final distance = distanceMeters;
     if (distance != null && (!distance.isFinite || distance < 0)) {
       return false;
@@ -85,7 +90,9 @@ class ObstacleAlertState {
     final level = reading.level;
     if (level == null || !reading.isValid) {
       return ObstacleAlertState.unknown(
-        reason: ObstacleUnknownReason.invalidReading,
+        reason: reading.sensorFault
+            ? ObstacleUnknownReason.sensorFault
+            : ObstacleUnknownReason.invalidReading,
         isSimulatedSource: isSimulatedSource || reading.isSimulated,
       );
     }
@@ -120,6 +127,8 @@ class ObstacleAlertState {
             'Sensor reading expired. Path status unknown.',
           ObstacleUnknownReason.invalidReading =>
             'Invalid sensor reading received. Path status unknown.',
+          ObstacleUnknownReason.sensorFault =>
+            'The sensor reported a fault. Path status unknown.',
           ObstacleUnknownReason.readingsUnavailable =>
             'Obstacle telemetry unavailable. Path status unknown.',
           null => 'Obstacle sensor status unknown.',

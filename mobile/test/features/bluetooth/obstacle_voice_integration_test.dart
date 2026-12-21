@@ -397,9 +397,10 @@ void main() {
         await pumpEventQueue();
 
         expect(voiceService.pendingUtterances.map((u) => u.text).toList(), [
-          'Unrelated emergency instruction',
           'Danger: obstacle 0.3 m ahead. Simulated telemetry.',
         ]);
+        expect(engine.stopCount, 1);
+        expect(engine.activeText, 'Unrelated emergency instruction');
 
         // Obsolete 0.8 m distance must never be spoken when active alert drains.
         engine.completeCall(0);
