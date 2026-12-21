@@ -13,6 +13,8 @@ enum WalkingStatus {
   guiding,
   paused,
   noRoute,
+  recalculating,
+  rerouteUnavailable,
   arrived,
 }
 
@@ -21,6 +23,16 @@ class WalkingNavigationController extends ChangeNotifier {
   static const _maxAccuracyMeters = 25.0;
   static const _offRouteMeters = 45.0;
   static const _endWithinMeters = 14.0;
+  static const _rejoinWithinMeters = 25.0;
+  static const _routeOriginToleranceMeters = 80.0;
+  static const _routeDestinationToleranceMeters = 35.0;
+  static const _arrivalWithinMeters = 25.0;
+  static const _deviationDuration = Duration(seconds: 6);
+  static const _maxDeviationGap = Duration(seconds: 5);
+  static const _minDeviatingFixes = 3;
+  static const _rerouteCooldown = Duration(seconds: 30);
+  static const _offRouteMessage =
+      'You may be off the walking route. Return to it or request a new route.';
 
   final WalkingLocationSource location;
   final PedestrianRouteSource routes;
@@ -36,7 +48,18 @@ class WalkingNavigationController extends ChangeNotifier {
   List<WalkingStep> _steps = const [];
   int _step = 0;
   int _generation = 0;
-  DateTime? _lastFix;
+  DateTime? _observedAt;
+  LocationFix? _latestFix;
+  GeoPoint? _destination;
+  bool _allowRerouting = false;
+  bool _awaitingDestination = false;
+  DateTime? _deviationStart;
+  DateTime? _deviationEnd;
+  int _deviatingFixes = 0;
+  DateTime? _lastReroute;
+  WalkingRouteCancellation? _initialRequest;
+  WalkingRouteCancellation? _reroute;
+  Future<void>? _rerouteInFlight;
   int? _lastFixEvent;
   bool _disposed = false;
 
@@ -54,9 +77,14 @@ class WalkingNavigationController extends ChangeNotifier {
       ? _steps[_step].instruction
       : null;
 
-  Future<void> start(GeoPoint destination) async {
+  Future<void> start(
+    GeoPoint destination, {
+    bool automaticRerouting = false,
+  }) async {
     if (_disposed) return;
     _clear();
+    _destination = destination;
+    _allowRerouting = automaticRerouting;
     final generation = _generation;
     _set(WalkingStatus.acquiring, 'Getting a precise location…');
     LocationFix origin;
@@ -83,10 +111,19 @@ class WalkingNavigationController extends ChangeNotifier {
       return;
     }
 
+    final request = WalkingRouteCancellation();
+    _initialRequest = request;
     _set(WalkingStatus.routing, 'Requesting a walking route…');
+    if (generation != _generation) return;
     List<WalkingStep> steps;
     try {
-      steps = await routes.route(origin.point, destination);
+      await _rerouteInFlight;
+      if (generation != _generation) return;
+      if (!_usable(origin)) {
+        _locationPaused('The location became stale. Start guidance again.');
+        return;
+      }
+      steps = await _route(origin.point, destination, request);
     } on Exception {
       if (generation == _generation) {
         _set(
@@ -103,6 +140,8 @@ class WalkingNavigationController extends ChangeNotifier {
         );
       }
       return;
+    } finally {
+      if (identical(_initialRequest, request)) _initialRequest = null;
     }
     if (generation != _generation) return;
     if (steps.isEmpty) {
@@ -114,7 +153,7 @@ class WalkingNavigationController extends ChangeNotifier {
     }
 
     _steps = steps;
-    _update(origin);
+    _update(origin, countDeviation: false);
     _lastFixEvent = null;
     try {
       final fixes = location.watch().listen(
@@ -125,11 +164,13 @@ class WalkingNavigationController extends ChangeNotifier {
           }
         },
         onError: (Object _) {
-          if (generation == _generation) _pause('GPS updates are unavailable.');
+          if (generation == _generation) {
+            _locationPaused('GPS updates are unavailable.');
+          }
         },
         onDone: () {
           if (generation == _generation) {
-            _pause('GPS updates ended. Start guidance again.');
+            _locationPaused('GPS updates ended. Start guidance again.');
           }
         },
       );
@@ -139,7 +180,9 @@ class WalkingNavigationController extends ChangeNotifier {
         unawaited(fixes.cancel());
       }
     } on Exception {
-      if (generation == _generation) _pause('GPS updates could not start.');
+      if (generation == _generation) {
+        _locationPaused('GPS updates could not start.');
+      }
     }
   }
 
@@ -164,45 +207,226 @@ class WalkingNavigationController extends ChangeNotifier {
         fix.accuracyMeters <= _maxAccuracyMeters;
   }
 
-  void _update(LocationFix fix) {
-    final lastFix = _lastFix;
-    if (lastFix != null && fix.recordedAt.isBefore(lastFix)) return;
+  void _update(LocationFix fix, {bool countDeviation = true}) {
+    final observedAt = _observedAt;
+    if (observedAt != null && !fix.recordedAt.isAfter(observedAt)) return;
+    if (!fix.recordedAt.isAfter(_clock())) _observedAt = fix.recordedAt;
     if (!_usable(fix)) {
-      _pause(
+      _locationPaused(
         'Location accuracy is too low or the fix is old. Guidance paused.',
       );
       return;
     }
-    _lastFix = fix.recordedAt;
+    _latestFix = fix;
     _staleTimer?.cancel();
     _staleTimer = Timer(
       staleAfter - _clock().difference(fix.recordedAt),
-      () => _pause('GPS updates stopped. Guidance paused.'),
+      () => _locationPaused('GPS updates stopped. Guidance paused.'),
     );
+    _follow(fix, countDeviation: countDeviation);
+  }
 
-    final current = _steps[_step];
-    if (current.distanceFrom(fix.point) > _offRouteMeters) {
-      _pause(
-        'You may be off the walking route. Return to it or request a new route.',
-      );
+  void _follow(LocationFix fix, {required bool countDeviation}) {
+    if (_awaitingDestination) {
+      _checkArrival(fix);
       return;
     }
     var advanced = false;
+    if (_steps[_step].distanceFrom(fix.point) > _offRouteMeters) {
+      // Someone can miss a cue and still be walking along a later segment.
+      final index = _nearRemainingStep(
+        fix.point,
+        _step + 1,
+        _rejoinWithinMeters,
+      );
+      if (index == null) {
+        if (_nearRemainingStep(fix.point, _step + 1, _offRouteMeters) != null) {
+          _cancelReroute();
+          _pause('Stay near the walking route until the position is clear.');
+        } else {
+          _handleDeviation(fix, count: countDeviation);
+        }
+        return;
+      }
+      _step = index;
+      advanced = true;
+    }
+    _cancelReroute();
+
+    final current = _steps[_step];
     if (current.end.distanceTo(fix.point) <= _endWithinMeters) {
       if (_step == _steps.length - 1) {
-        _clear();
-        _set(WalkingStatus.arrived, 'You are near the destination.');
-        _announce('You are near the destination.');
+        _checkArrival(fix);
         return;
       }
       _step++;
       advanced = true;
     }
     if (advanced || status != WalkingStatus.guiding) {
+      final instruction = _steps[_step].instruction;
+      final generation = _generation;
       _cancelCue();
+      if (_generation != generation) return;
       _set(WalkingStatus.guiding, 'Walking guidance active.');
-      _announce(_steps[_step].instruction);
+      if (_generation == generation && status == WalkingStatus.guiding) {
+        _announce(instruction);
+      }
     }
+  }
+
+  void _checkArrival(LocationFix fix) {
+    final destination = _destination;
+    if (destination == null ||
+        destination.distanceTo(fix.point) > _arrivalWithinMeters) {
+      _awaitingDestination = true;
+      _pause('The walking route ends away from the confirmed destination.');
+      return;
+    }
+    _clear();
+    _set(WalkingStatus.arrived, 'You are near the destination.');
+    if (status == WalkingStatus.arrived) {
+      _announce('You are near the destination.');
+    }
+  }
+
+  int? _nearRemainingStep(GeoPoint point, int start, double range) {
+    for (var index = start; index < _steps.length; index++) {
+      if (_steps[index].distanceFrom(point) <= range) return index;
+    }
+    return null;
+  }
+
+  void _handleDeviation(LocationFix fix, {required bool count}) {
+    if (_reroute != null) return;
+    final generation = _generation;
+    if (status != WalkingStatus.rerouteUnavailable) _pause(_offRouteMessage);
+    final destination = _destination;
+    if (!count ||
+        !_allowRerouting ||
+        destination == null ||
+        _rerouteInFlight != null ||
+        generation != _generation) {
+      return;
+    }
+    final previous = _deviationEnd;
+    if (previous != null &&
+        fix.recordedAt.difference(previous) > _maxDeviationGap) {
+      _clearDeviation();
+    }
+    _deviationStart ??= fix.recordedAt;
+    _deviationEnd = fix.recordedAt;
+    _deviatingFixes++;
+    final lastTry = _lastReroute;
+    final now = _clock();
+    if (_deviatingFixes < _minDeviatingFixes ||
+        fix.recordedAt.difference(_deviationStart!) < _deviationDuration ||
+        (lastTry != null && now.difference(lastTry) < _rerouteCooldown)) {
+      return;
+    }
+
+    _clearDeviation();
+    _lastReroute = now;
+    final request = WalkingRouteCancellation();
+    _reroute = request;
+    // Install the shared in-flight marker before any listener can act.
+    final task = Future<void>.microtask(
+      () => _recalculate(fix, destination, request),
+    );
+    _rerouteInFlight = task;
+    unawaited(
+      task.whenComplete(() {
+        if (identical(_rerouteInFlight, task)) _rerouteInFlight = null;
+      }),
+    );
+    _cancelCue();
+    if (!identical(_reroute, request)) return;
+    _set(WalkingStatus.recalculating, 'Recalculating the walking route…');
+    if (identical(_reroute, request)) {
+      _announce('Recalculating the walking route.');
+    }
+  }
+
+  Future<void> _recalculate(
+    LocationFix origin,
+    GeoPoint destination,
+    WalkingRouteCancellation request,
+  ) async {
+    if (!identical(_reroute, request) || request.isCancelled) return;
+    try {
+      final steps = await _route(origin.point, destination, request);
+      if (!identical(_reroute, request)) return;
+      final latest = _latestFix;
+      if (latest == null || !_usable(latest)) {
+        _locationPaused('GPS updates stopped. Guidance paused.');
+        return;
+      }
+      if (steps.isEmpty ||
+          steps.first.geometry.first.distanceTo(origin.point) >
+              _routeOriginToleranceMeters ||
+          steps.last.end.distanceTo(destination) >
+              _routeDestinationToleranceMeters ||
+          !steps.any(
+            (step) => step.distanceFrom(latest.point) <= _rejoinWithinMeters,
+          )) {
+        throw const FormatException(
+          'Replacement route does not match the trip.',
+        );
+      }
+      _reroute = null;
+      _steps = steps;
+      _step = _nearRemainingStep(latest.point, 0, _rejoinWithinMeters)!;
+      _follow(latest, countDeviation: false);
+    } on Exception {
+      _rerouteFailed(request);
+    } on ArgumentError {
+      _rerouteFailed(request);
+    }
+  }
+
+  void _rerouteFailed(WalkingRouteCancellation request) {
+    if (!identical(_reroute, request)) return;
+    _reroute = null;
+    final generation = _generation;
+    _cancelCue();
+    if (generation != _generation) return;
+    _set(
+      WalkingStatus.rerouteUnavailable,
+      'A new walking route is unavailable. Return to the previous route or try again.',
+    );
+    if (generation == _generation &&
+        status == WalkingStatus.rerouteUnavailable) {
+      _announce('A new walking route is unavailable.');
+    }
+  }
+
+  Future<List<WalkingStep>> _route(
+    GeoPoint origin,
+    GeoPoint destination,
+    WalkingRouteCancellation cancellation,
+  ) {
+    final provider = routes;
+    return provider is CancellablePedestrianRouteSource
+        ? provider.routeWithCancellation(origin, destination, cancellation)
+        : provider.route(origin, destination);
+  }
+
+  void _clearDeviation() {
+    _deviationStart = null;
+    _deviationEnd = null;
+    _deviatingFixes = 0;
+  }
+
+  void _cancelReroute() {
+    _reroute?.cancel();
+    _reroute = null;
+    _clearDeviation();
+  }
+
+  void _locationPaused(String message) {
+    _staleTimer?.cancel();
+    _latestFix = null;
+    _cancelReroute();
+    _pause(message);
   }
 
   void _announce(String instruction) => unawaited(
@@ -218,14 +442,18 @@ class WalkingNavigationController extends ChangeNotifier {
   );
 
   void _pause(String reason) {
-    _staleTimer?.cancel();
-    final hadGuidance = status == WalkingStatus.guiding;
+    final generation = _generation;
+    final hadGuidance =
+        status == WalkingStatus.guiding ||
+        status == WalkingStatus.recalculating;
     if (status != WalkingStatus.paused || message != reason) {
       _set(WalkingStatus.paused, reason);
     }
-    if (hadGuidance) {
+    if (hadGuidance && generation == _generation) {
       _cancelCue();
-      _announce('Walking guidance paused. Check your position.');
+      if (generation == _generation && status == WalkingStatus.paused) {
+        _announce('Walking guidance paused. Check your position.');
+      }
     }
   }
 
@@ -249,7 +477,15 @@ class WalkingNavigationController extends ChangeNotifier {
     _staleTimer = null;
     _steps = const [];
     _step = 0;
-    _lastFix = null;
+    _observedAt = null;
+    _latestFix = null;
+    _destination = null;
+    _allowRerouting = false;
+    _awaitingDestination = false;
+    _lastReroute = null;
+    _initialRequest?.cancel();
+    _initialRequest = null;
+    _cancelReroute();
     _lastFixEvent = null;
     _cancelCue();
   }

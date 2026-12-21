@@ -125,3 +125,26 @@ Choose a result and confirm it before routing starts. You can also enter
 latitude and longitude manually and confirm those coordinates. Confirmation
 sends the current phone location and selected destination to the configured
 walking route provider. Search text and results stay in the open screen.
+
+### Automatic rerouting
+
+In the walking confirmation dialog, enable **Automatically recalculate this
+trip** to allow the configured walking provider to receive an updated phone
+location and the confirmed destination when you remain off route. The control
+starts unchecked for each trip. Without it, guidance pauses off route and the
+user can return to the route or start a new request manually.
+
+The app requires at least three distinct, fresh fixes of 25 m accuracy or
+better, spanning six seconds with no gap over five seconds. It checks the
+remaining route before deciding that the pedestrian has left it. The first
+automatic request pauses outdated guidance and announces recalculation once.
+The app retains the old route for possible recovery while the request is
+pending. It discards an outstanding result when the pedestrian returns to the
+route, GPS becomes unreliable, or the trip ends. Attempts are serialized and
+spaced at least 30 seconds apart per trip.
+
+A failed request leaves turn instructions paused. A fresh fix back on the
+original route can resume guidance. After the cooldown, sustained deviation
+may trigger a further attempt. The confirmed destination is kept for the
+current session. Test these prototype distances and timing on a supervised
+campus walk. The app does not certify crossings or path safety.

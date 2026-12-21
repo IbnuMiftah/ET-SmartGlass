@@ -63,33 +63,55 @@ class _NavigationScreenState extends State<NavigationScreen> {
     if (navigation == null || _confirming) return;
     _confirming = true;
     try {
+      var automaticRerouting = false;
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Confirm walking destination'),
-          scrollable: true,
-          content: Text(
-            [
-              ?label,
-              '${destination.latitude}, ${destination.longitude}',
-              'Your current location and destination will be sent to the configured walking route provider.',
-            ].join('\n\n'),
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Confirm walking destination'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    ?label,
+                    '${destination.latitude}, ${destination.longitude}',
+                    'Your current location and destination will be sent to the configured walking route provider.',
+                  ].join('\n\n'),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Automatically recalculate this trip'),
+                  subtitle: const Text(
+                    'If you stay off route, send your updated location and confirmed destination to the routing provider.',
+                  ),
+                  value: automaticRerouting,
+                  onChanged: (checked) =>
+                      update(() => automaticRerouting = checked == true),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Confirm and start'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm and start'),
-            ),
-          ],
         ),
       );
       if (!mounted || confirmed != true) return;
       setState(() => _coordinateError = null);
-      await navigation.start(destination);
+      await navigation.start(
+        destination,
+        automaticRerouting: automaticRerouting,
+      );
     } finally {
       _confirming = false;
     }
