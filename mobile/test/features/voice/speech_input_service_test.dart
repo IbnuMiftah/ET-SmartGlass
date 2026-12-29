@@ -82,6 +82,18 @@ class _FakeSpeechToText extends SpeechToText {
 }
 
 void main() {
+  test("aliases preserve destinations and reject negated actions", () {
+    expect(VoiceCommand.parse('Please read text!'), VoiceCommand.read);
+    expect(VoiceCommand.parse('open describe scene'), VoiceCommand.describe);
+    expect(VoiceCommand.parse('get directions'), VoiceCommand.navigate);
+    expect(VoiceCommand.parse("don't read"), isNull);
+    expect(VoiceCommand.parse("do not stop speech"), isNull);
+    expect(VoiceCommand.parse('start stop'), isNull);
+    expect(
+      SpokenCommand.parse('Navigate to Addis Ababa University')?.destination,
+      'Addis Ababa University',
+    );
+  });
   test("partial speech cannot launch a command", () async {
     final speech = _FakeSpeechToText();
     final service = SpeechInputService(speech: speech);

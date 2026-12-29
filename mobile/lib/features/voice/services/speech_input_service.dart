@@ -11,19 +11,54 @@ enum VoiceCommand {
   navigate,
   stop;
 
+  static final RegExp _negationPattern = RegExp(
+    r"\b(not|no|never|dont|don't|cannot|can't)\b",
+  );
+  static final RegExp _leadInPattern = RegExp(r'^(please|open|go to|start)\s+');
+  static const Map<String, VoiceCommand> _commands = {
+    'describe': describe,
+    'describe scene': describe,
+    'describe surroundings': describe,
+    'describe image': describe,
+    'describe this': describe,
+    'the scribe': describe,
+    'ask': ask,
+    'ask question': ask,
+    'ask a question': ask,
+    'read': read,
+    'read text': read,
+    'read this': read,
+    'scan text': read,
+    'navigate': navigate,
+    'navigation': navigate,
+    'directions': navigate,
+    'get directions': navigate,
+    'stop': stop,
+    'stop speech': stop,
+    'stop speaking': stop,
+    'cancel speech': stop,
+  };
+
   static VoiceCommand? parse(String transcript) {
-    return switch (transcript
+    final normalized = transcript
         .toLowerCase()
         .trim()
-        .replaceAll(RegExp(r'[.!?]+$'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')) {
-      'describe' => describe,
-      'ask' => ask,
-      'read' => read,
-      'navigate' => navigate,
-      'stop' || 'stop speech' => stop,
-      _ => null,
-    };
+        .replaceAll(RegExp(r'[.!?,;:]+$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty || _negationPattern.hasMatch(normalized)) {
+      return null;
+    }
+
+    final direct = _commands[normalized];
+    if (direct != null) return direct;
+
+    final stripped = normalized.replaceFirst(_leadInPattern, '');
+    if (stripped == normalized) return null;
+    final candidate = _commands[stripped];
+    if (candidate == stop && !normalized.startsWith('please ')) {
+      return null;
+    }
+    return candidate;
   }
 }
 
