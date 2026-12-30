@@ -28,7 +28,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('The design calls for local alerts on the ESP32'),
+        find.textContaining('The glasses sensor observes a narrow area ahead.'),
         findsOneWidget,
       );
       expect(find.textContaining('Clear'), findsNothing);

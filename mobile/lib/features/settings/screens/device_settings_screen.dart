@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/camera/screens/camera_discovery_screen.dart';
 import 'package:et_smartglass/features/navigation/screens/route_readiness_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
@@ -79,7 +80,13 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     final access = widget.runtime.cameraAccess;
     if (access == null) return;
     final url = await Navigator.of(context).push<Uri>(
-      MaterialPageRoute(builder: (_) => CameraDiscoveryScreen(network: access)),
+      MaterialPageRoute(
+        builder: (_) => CameraDiscoveryScreen(
+          network: access,
+          esp32Prototype:
+              _ble.text.trim() == GlassesBleProfile.esp32PrototypeDefinition,
+        ),
+      ),
     );
     if (mounted && url != null) _camera.text = url.toString();
   }
@@ -122,6 +129,13 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
               decoration: const InputDecoration(
                 labelText: 'Camera timeout in seconds',
               ),
+            ),
+            OutlinedButton(
+              onPressed: _saving
+                  ? null
+                  : () =>
+                        _ble.text = GlassesBleProfile.esp32PrototypeDefinition,
+              child: const Text('Use ESP32-CAM Bluetooth preset'),
             ),
             TextField(
               controller: _ble,

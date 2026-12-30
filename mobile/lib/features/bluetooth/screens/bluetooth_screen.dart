@@ -98,10 +98,8 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Text(
-                        'The design calls for local alerts on the ESP32 '
-                        'controller without phone or internet access. '
-                        'BLE GATT telemetry integration is pending finalized '
-                        'hardware specifications.',
+                        'The glasses sensor observes a narrow area ahead. '
+                        'Use your usual mobility aids and crossing checks.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onSurface.withValues(alpha: 0.85),
                         ),
@@ -200,6 +198,8 @@ class _GlassesConnectionControls extends StatelessWidget {
             Text('Glasses battery $battery%'),
           if (ble.health?.reportedStatus case final status?)
             Text('Glasses status $status'),
+          if (ble.health?.pitchDegrees case final pitch?)
+            Text('Glasses pitch $pitch°'),
         ],
       ),
     );

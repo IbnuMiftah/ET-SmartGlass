@@ -1,23 +1,49 @@
 import 'dart:convert';
 
+import 'package:et_smartglass/features/bluetooth/services/esp32_glasses_frame.dart';
 import 'package:et_smartglass/models/obstacle_telemetry.dart';
 
 class GlassesDeviceHealth {
   final int? batteryPercent;
   final String? reportedStatus;
+  final int? pitchDegrees;
 
-  const GlassesDeviceHealth({this.batteryPercent, this.reportedStatus});
+  const GlassesDeviceHealth({
+    this.batteryPercent,
+    this.reportedStatus,
+    this.pitchDegrees,
+  });
 }
 
 class GlassesTelemetryPacket {
   final ObstacleReading reading;
   final GlassesDeviceHealth health;
 
-  const GlassesTelemetryPacket(this.reading, this.health);
+  final Esp32GlassesFrame? esp32Frame;
+
+  const GlassesTelemetryPacket(this.reading, this.health, {this.esp32Frame});
 }
 
-/// Configurable JSON fixture/bring-up codec. Hardware owns the eventual wire format.
+/// Configures GATT discovery and decoding for the selected telemetry profile.
 class GlassesBleProfile {
+  static const esp32PrototypeDefinition =
+      '{"profile":"et-smartglass-esp32-v1"}';
+  static const _esp32Prototype = GlassesBleProfile._(
+    serviceUuid: '58ad2100-e5fc-4c70-8e88-5dbaa6f37090',
+    characteristicUuid: '58ad2101-e5fc-4c70-8e88-5dbaa6f37090',
+    warningField: '',
+    levels: {},
+    distanceField: null,
+    metersPerUnit: 1,
+    invalidDistanceValues: {},
+    batteryField: null,
+    healthField: null,
+    sequenceField: null,
+    faultHealthValues: {},
+    isEsp32Prototype: true,
+  );
+
+  final bool isEsp32Prototype;
   final String serviceUuid;
   final String characteristicUuid;
   final String warningField;
@@ -42,6 +68,7 @@ class GlassesBleProfile {
     required this.invalidDistanceValues,
     this.minimumDistanceMeters,
     this.maximumDistanceMeters,
+    this.isEsp32Prototype = false,
     required this.batteryField,
     required this.healthField,
     required this.sequenceField,
@@ -52,6 +79,9 @@ class GlassesBleProfile {
     final config = jsonDecode(definition);
     if (config is! Map<String, dynamic>) {
       throw const FormatException('A BLE profile must be an object.');
+    }
+    if (config.length == 1 && config['profile'] == 'et-smartglass-esp32-v1') {
+      return _esp32Prototype;
     }
     final uuid = RegExp(
       r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -178,6 +208,30 @@ class GlassesBleProfile {
     required bool simulated,
     required bool Function(int) acceptSequence,
   }) {
+    if (isEsp32Prototype) {
+      final frame = Esp32GlassesFrame.decode(bytes);
+      final distance = frame.distanceMm;
+      final pitch = frame.pitchHundredths;
+      return GlassesTelemetryPacket(
+        ObstacleReading(
+          level: frame.warning,
+          distanceMeters: distance == null ? null : distance / 1000,
+          receivedAt: receivedAt,
+          isSimulated: simulated,
+          sensorFault: frame.health == Esp32RangeHealth.fault,
+        ),
+        GlassesDeviceHealth(
+          pitchDegrees: pitch == null ? null : (pitch / 100).round(),
+          reportedStatus: switch (frame.health) {
+            Esp32RangeHealth.starting => 'range sensor starting',
+            Esp32RangeHealth.valid => 'range sensor active',
+            Esp32RangeHealth.noReturn => 'no reliable range measurement',
+            Esp32RangeHealth.fault => 'range sensor fault',
+          },
+        ),
+        esp32Frame: frame,
+      );
+    }
     if (bytes.isEmpty || bytes.length > 4096) {
       throw const FormatException('Missing or oversized BLE telemetry.');
     }

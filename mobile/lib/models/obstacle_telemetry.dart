@@ -1,5 +1,4 @@
-/// Software placeholder warning levels until Electrical/Electromechanical
-/// finalize the hardware BLE protocol in `docs/bluetooth/`.
+/// Warning levels shared by supported glasses profiles and the simulator.
 enum ObstacleWarningLevel { clear, caution, danger }
 
 /// Reason why obstacle alert telemetry is currently unknown while connected.

@@ -10,12 +10,14 @@ class CameraScreen extends StatefulWidget {
   final CameraImageSource? glassesCamera;
   final CameraLinkMonitor? link;
   final VoidCallback? configure;
+  final Stream<void>? shutterEvents;
 
   const CameraScreen({
     super.key,
     this.glassesCamera,
     this.link,
     this.configure,
+    this.shutterEvents,
   });
 
   @override
@@ -26,9 +28,34 @@ class _CameraScreenState extends State<CameraScreen> {
   File? _snapshot;
   String? _error;
   bool _capturing = false;
+  StreamSubscription<void>? _shutter;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenForShutter();
+  }
+
+  @override
+  void didUpdateWidget(covariant CameraScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shutterEvents != widget.shutterEvents) _listenForShutter();
+  }
+
+  void _listenForShutter() {
+    unawaited(_shutter?.cancel());
+    _shutter = widget.shutterEvents?.listen((_) {
+      if (mounted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(_capture());
+      }
+    });
+  }
 
   @override
   void dispose() {
+    unawaited(_shutter?.cancel());
     unawaited(releaseGlassesImage(widget.glassesCamera, _snapshot));
     super.dispose();
   }

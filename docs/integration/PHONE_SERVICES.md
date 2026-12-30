@@ -89,7 +89,13 @@ integration. Omit credentials, query parameters and fragments from URLs.
 come from `GLASSES_SNAPSHOT_URL`, `GLASSES_SNAPSHOT_TIMEOUT_SECONDS`,
 `GLASSES_BLE_PROFILE` and `PEDESTRIAN_ROUTE_URL`. The camera timeout defaults to
 eight seconds. An invalid build option disables that option while other valid
-defaults still work. BLE field definitions are in [GATT bring-up](../bluetooth/GATT_BRINGUP.md).
+defaults still work. **Use ESP32-CAM Bluetooth preset** fills the firmware's
+BLE profile. Apply settings before scanning in **Device Status**. Existing
+custom JSON profiles remain available for other devices. With the ESP32-CAM
+preset selected, camera discovery uses `_etglass._tcp` and `/snapshot.jpg` over
+local HTTP for Android debug builds. [Firmware setup](../../firmware/README.md) includes wiring and
+Wi-Fi configuration. [GATT bring-up](../bluetooth/GATT_BRINGUP.md) describes
+the JSON profile fields.
 
 ### Ethiopian campus readiness check
 

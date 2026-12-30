@@ -5,21 +5,30 @@ import 'package:et_smartglass/features/camera/services/android_camera_access.dar
 
 class CameraDiscoveryScreen extends StatefulWidget {
   final CameraNetworkAccess network;
+  final bool esp32Prototype;
 
-  const CameraDiscoveryScreen({super.key, required this.network});
+  const CameraDiscoveryScreen({
+    super.key,
+    required this.network,
+    this.esp32Prototype = false,
+  });
 
   @override
   State<CameraDiscoveryScreen> createState() => _CameraDiscoveryScreenState();
 }
 
 class _CameraDiscoveryScreenState extends State<CameraDiscoveryScreen> {
-  final _type = TextEditingController();
-  final _path = TextEditingController();
+  late final _type = TextEditingController(
+    text: widget.esp32Prototype ? '_etglass._tcp' : '',
+  );
+  late final _path = TextEditingController(
+    text: widget.esp32Prototype ? '/snapshot.jpg' : '',
+  );
   List<String> _services = [];
   String? _message;
   bool _busy = false;
   bool _searching = false;
-  bool _https = true;
+  late bool _https = !widget.esp32Prototype;
 
   Future<void> _join() async {
     try {
