@@ -5,12 +5,14 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:et_smartglass/core/constants/app_constants.dart';
 import 'package:et_smartglass/core/services/api_service.dart';
 import 'package:et_smartglass/core/services/database_service.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/ask_screen.dart';
 import 'package:et_smartglass/features/ai_assistant/screens/describe_screen.dart';
+import 'package:et_smartglass/features/ai_assistant/services/offline_scene_description.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
@@ -220,6 +222,69 @@ void main() {
       expect(history.first['type'], 'describe');
     },
   );
+
+  testWidgets('Offline Describe checks the chosen still without an upload', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => dbService.setPreference(AppConstants.prefSaveHistory, 'false'),
+    );
+    final api = ApiService(baseUrl: 'https://test.local');
+    var apiCalls = 0;
+    api.dio.httpClientAdapter = _DelayedAdapter((_) async {
+      apiCalls++;
+      throw StateError('The photo should stay on the phone.');
+    });
+    final analysis = Completer<OfflineSceneDescription>();
+    final sources = <ImageSource>[];
+    final analyses = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DescribeScreen(
+          apiService: api,
+          databaseService: dbService,
+          imagePicker: (source) async {
+            sources.add(source);
+            return sampleJpeg;
+          },
+          offlineDescriber: (image) {
+            analyses.add(image.file.path);
+            return analysis.future;
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Select Image'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(OutlinedButton, 'Describe offline');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.text('Describing offline…'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    analysis.complete(
+      const OfflineSceneDescription(
+        labels: ['building', 'tree'],
+        text: 'BLOCK 52',
+      ),
+    );
+    await settleRealAsync(
+      tester,
+      doneWhen: () => find.text('Describing offline…').evaluate().isEmpty,
+    );
+
+    expect(
+      find.text('This photo may show: building, tree. Possible text: BLOCK 52'),
+      findsOneWidget,
+    );
+    expect(sources, [ImageSource.gallery]);
+    expect(analyses, [sampleJpeg.path]);
+    expect(apiCalls, 0);
+    expect(await tester.runAsync(() => dbService.getHistory()), isEmpty);
+  });
 
   testWidgets(
     'AskScreen enables button reactively when typing and enforces 500-char limit',
