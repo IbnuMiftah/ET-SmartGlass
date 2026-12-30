@@ -53,7 +53,8 @@ with pedestrian costing. Check local walking coverage and applicable usage
 limits with the provider. Valhalla accepts explicit pedestrian costing and can
 run with regional OpenStreetMap extracts, which makes the same client usable
 against a campus or regional self-hosted service and a suitably provisioned
-provider. Coverage near the Ethiopian test route remains to be checked.
+provider. The Addis Ababa readiness check uses endpoints aligned to mapped paths.
+Walk the planned demonstration route before using guidance in the field.
 Provision the service with the relevant walking network and expose its route
 endpoint through HTTPS before device testing. No default service or account is
 configured.
@@ -68,7 +69,11 @@ network loss. Starting a new route requires a provider response. Guidance
 pauses when fixes are stale, inaccurate, unavailable or off the active step,
 stops obsolete spoken maneuvers, and announces that guidance paused once. It resumes on a trustworthy fix back on the
 route. The 25 m accuracy, 45 m off-route and 14 m maneuver proximity values
-are prototype settings for supervised field evaluation. A route and GPS fix
+are prototype settings for supervised field evaluation. For live routing, a
+mapped route must start within 45 m of the requested origin and end within 25 m
+of the confirmed destination. The app announces that the destination is near
+only when the fix is close to the final path endpoint and the distance to the
+confirmed destination plus reported accuracy fits within 25 m. A route and GPS fix
 do not establish crossing or path safety.
 
 ## Device settings
@@ -93,7 +98,7 @@ the test area. In **Device integration**, open **Check saved walking provider**.
 Review the displayed fixed Addis Ababa sample coordinates and provider. Allow
 that individual request, then run the check. A usable response confirms that
 the pedestrian route schema could be parsed and contains a walking segment
-whose route endpoints are within 100 m of the sample points. The result shows elapsed time
+whose route endpoints are within 25 m of the sample points. The result shows elapsed time
 and the UTF-8 request and decoded response body sizes. These sizes omit HTTP,
 TLS and transport overhead. The check neither accesses phone location nor
 chooses a provider. Opening its screen makes no request.
@@ -136,7 +141,11 @@ phone's location from this search. Provider logs are subject to its policy.
 Avoid entering private addresses or other sensitive details in place searches.
 The app uses no autocomplete and limits requests to one per second or less.
 
-Choose a result and confirm it before routing starts. You can also enter
+Choose a result and confirm it before routing starts. The confirmation names
+the receiving walking provider. **Request a new walking route** reopens the
+confirmation for the same destination after a pause or failed request.
+**Repeat direction** replays the active cue while the location is fresh.
+You can also enter
 latitude and longitude manually and confirm those coordinates. Confirmation
 sends the current phone location and selected destination to the configured
 walking route provider. Search text and results stay in the open screen.

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:et_smartglass/features/navigation/services/place_search.dart';
+import 'package:et_smartglass/features/navigation/services/valhalla_pedestrian_routes.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_controller.dart';
 import 'package:et_smartglass/features/navigation/services/walking_navigation_ports.dart';
 import 'package:et_smartglass/features/navigation/widgets/place_search_panel.dart';
@@ -12,6 +13,7 @@ class NavigationScreen extends StatefulWidget {
   final ManagedVoiceInput? voiceInput;
   final VoiceFeedbackService? voice;
   final String? initialPlace;
+  final VoidCallback? configure;
 
   const NavigationScreen({
     super.key,
@@ -20,6 +22,7 @@ class NavigationScreen extends StatefulWidget {
     this.voiceInput,
     this.voice,
     this.initialPlace,
+    this.configure,
   });
 
   @override
@@ -33,6 +36,8 @@ class _NavigationScreenState extends State<NavigationScreen>
   late final _navigation = widget.createController?.call();
   String? _coordinateError;
   bool _confirming = false;
+  GeoPoint? _lastDestination;
+  String? _lastLabel;
 
   @override
   void initState() {
@@ -84,9 +89,14 @@ class _NavigationScreenState extends State<NavigationScreen>
     final navigation = _navigation;
     if (navigation == null || _confirming) return;
     _confirming = true;
+    var automaticRerouting = false;
+    final routes = navigation.routes;
+    final provider = routes is ValhallaPedestrianRoutes
+        ? routes.endpoint.host
+        : 'the configured walking route provider';
+    bool? confirmed;
     try {
-      var automaticRerouting = false;
-      final confirmed = await showDialog<bool>(
+      confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
@@ -100,7 +110,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   [
                     ?label,
                     '${destination.latitude}, ${destination.longitude}',
-                    'Your current location and destination will be sent to the configured walking route provider.',
+                    'Your current location and destination will be sent to $provider.',
                   ].join('\n\n'),
                 ),
                 CheckboxListTile(
@@ -128,15 +138,16 @@ class _NavigationScreenState extends State<NavigationScreen>
           ),
         ),
       );
-      if (!mounted || confirmed != true) return;
-      setState(() => _coordinateError = null);
-      await navigation.start(
-        destination,
-        automaticRerouting: automaticRerouting,
-      );
     } finally {
       _confirming = false;
     }
+    if (!mounted || confirmed != true) return;
+    setState(() {
+      _coordinateError = null;
+      _lastDestination = destination;
+      _lastLabel = label;
+    });
+    await navigation.start(destination, automaticRerouting: automaticRerouting);
   }
 
   Widget _body(WalkingNavigationController? navigation) {
@@ -146,6 +157,44 @@ class _NavigationScreenState extends State<NavigationScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (navigation != null && navigation.status != WalkingStatus.idle) ...[
+          if (_lastLabel case final label?)
+            Text(label, style: Theme.of(context).textTheme.titleMedium),
+          Semantics(
+            liveRegion: navigation.instruction == null,
+            child: Text(
+              navigation.instruction ?? navigation.message,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          if (navigation.instruction != null && widget.voice != null)
+            OutlinedButton.icon(
+              onPressed: navigation.repeatDirection,
+              icon: const Icon(Icons.volume_up_outlined),
+              label: const Text('Repeat direction'),
+            ),
+          if (_lastDestination case final destination?)
+            if (navigation.status == WalkingStatus.paused ||
+                navigation.status == WalkingStatus.noRoute ||
+                navigation.status == WalkingStatus.rerouteUnavailable)
+              OutlinedButton(
+                onPressed: () => _confirm(destination, _lastLabel),
+                child: const Text('Request a new walking route'),
+              ),
+          OutlinedButton(
+            onPressed: navigation.stop,
+            child: const Text('Stop guidance'),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (widget.configure != null &&
+            (navigation == null ||
+                (navigation.status == WalkingStatus.idle &&
+                    widget.placeSearch == null)))
+          OutlinedButton(
+            onPressed: widget.configure,
+            child: const Text('Configure walking and place search'),
+          ),
         PlaceSearchPanel(
           key: ValueKey(widget.placeSearch),
           initialQuery: widget.initialPlace,
@@ -178,22 +227,10 @@ class _NavigationScreenState extends State<NavigationScreen>
           onPressed: navigation == null || busy ? null : _coordinates,
           child: const Text('Start walking guidance'),
         ),
-        if (navigation != null && navigation.status != WalkingStatus.idle)
-          OutlinedButton(
-            onPressed: navigation.stop,
-            child: const Text('Stop guidance'),
-          ),
-        const SizedBox(height: 16),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _coordinateError ??
-                navigation?.message ??
-                'Set a pedestrian routing service to start walking guidance.',
-          ),
-        ),
-        if (navigation?.instruction case final instruction?)
-          Text(instruction, style: Theme.of(context).textTheme.titleLarge),
+        if (_coordinateError case final error?) ...[
+          const SizedBox(height: 16),
+          Semantics(liveRegion: true, child: Text(error)),
+        ],
       ],
     );
   }

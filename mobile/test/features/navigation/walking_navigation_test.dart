@@ -195,6 +195,61 @@ void main() {
     },
   );
 
+  test('rejects an initial route snapped short of the destination', () async {
+    final now = DateTime.utc(2026, 11, 20);
+    final location = _Location(() async => LocationFix(origin, 5, now));
+    final guidance = WalkingNavigationController(
+      location: location,
+      routes: _Routes(() async => [steps.first]),
+      clock: () => now,
+    );
+    addTearDown(() async {
+      guidance.dispose();
+      await location.updates.close();
+    });
+
+    await guidance.start(end);
+    expect(guidance.status, WalkingStatus.noRoute);
+    expect(guidance.instruction, isNull);
+    expect(location.updates.hasListener, isFalse);
+  });
+
+  test(
+    'arrival accounts for fix accuracy near a snapped route endpoint',
+    () async {
+      var now = DateTime.utc(2026, 11, 20);
+      final location = _Location(() async => LocationFix(origin, 5, now));
+      final snappedEnd = GeoPoint(9.011, 38.74082);
+      final guidance = WalkingNavigationController(
+        location: location,
+        routes: _Routes(
+          () async => [
+            steps.first,
+            WalkingStep('Turn right and continue east.', [turn, snappedEnd]),
+          ],
+        ),
+        clock: () => now,
+      );
+      addTearDown(() async {
+        guidance.dispose();
+        await location.updates.close();
+      });
+
+      void fix(GeoPoint point, double accuracy) {
+        now = now.add(const Duration(seconds: 1));
+        location.updates.add(LocationFix(point, accuracy, now));
+      }
+
+      await guidance.start(end);
+      fix(turn, 5);
+      fix(snappedEnd, 15);
+      expect(guidance.status, WalkingStatus.paused);
+      expect(guidance.message, contains('more precise location'));
+      fix(GeoPoint(9.011, 38.74090), 5);
+      expect(guidance.status, WalkingStatus.arrived);
+    },
+  );
+
   test('requests pedestrian costing and validates maneuver geometry', () async {
     final dio = Dio();
     addTearDown(dio.close);

@@ -118,7 +118,7 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: RouteConstants.navigation,
-        builder: (_, state) => deviceView(
+        builder: (context, state) => deviceView(
           () => NavigationScreen(
             key: ValueKey(deviceRuntime?.settings.walkingEndpoint),
             placeSearch: deviceRuntime == null
@@ -130,6 +130,16 @@ GoRouter createAppRouter({
             createController: deviceRuntime == null
                 ? createNavigationController
                 : deviceRuntime.createNavigation,
+            configure: deviceRuntime == null
+                ? null
+                : () => unawaited(
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            DeviceSettingsScreen(runtime: deviceRuntime),
+                      ),
+                    ),
+                  ),
           ),
         ),
       ),

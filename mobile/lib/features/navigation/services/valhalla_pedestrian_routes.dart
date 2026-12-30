@@ -150,6 +150,11 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
           }
           final shape = _decodeShape(encoded, _maxPoints - totalPoints);
           totalPoints += shape.length;
+          if (shape.isEmpty ||
+              (steps.isNotEmpty &&
+                  steps.last.end.distanceTo(shape.first) > 1)) {
+            throw const FormatException('Disconnected walking route legs.');
+          }
           var previousEnd = 0;
           for (final maneuver in maneuvers) {
             if (maneuver
@@ -158,7 +163,7 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
                   'begin_shape_index': final int start,
                   'end_shape_index': final int end,
                 }
-                when start >= previousEnd &&
+                when start == previousEnd &&
                     end >= start &&
                     end < shape.length &&
                     instruction.length <= 1000 &&
@@ -176,6 +181,9 @@ class ValhallaPedestrianRoutes implements CancellablePedestrianRouteSource {
             } else {
               throw const FormatException('Invalid walking maneuver.');
             }
+          }
+          if (maneuvers.isEmpty || previousEnd != shape.length - 1) {
+            throw const FormatException('Incomplete walking route geometry.');
           }
         } else {
           throw const FormatException('Missing walking route geometry.');
