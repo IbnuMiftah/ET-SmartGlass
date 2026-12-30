@@ -15,7 +15,8 @@ recording. The app requests device-local recognition and the recognizer’s
 availability depends on the phone and installed language pack.
 
 Description, answer and OCR text share the Android speech queue. Speech Speed
-and Speech Pitch are read from saved settings before playback. The driver
+and Speech Pitch load when the app starts and take effect after saving. The
+app uses the in-memory values for playback. The driver
 selects an installed offline voice for the device language or English, reports
 unavailability when neither exists and waits for native completion. Use
 **Speak result** to replay and **Stop speech** to cancel. Automatic result

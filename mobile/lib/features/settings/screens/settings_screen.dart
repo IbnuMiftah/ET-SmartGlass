@@ -13,6 +13,7 @@ class SettingsScreen extends StatefulWidget {
   final ValueNotifier<bool>? largeTextNotifier;
   final ValueNotifier<bool>? voiceCueContext;
   final DeviceRuntime? deviceRuntime;
+  final ValueChanged<SpeechPlaybackSettings>? onSpeechPreferencesSaved;
 
   const SettingsScreen({
     super.key,
@@ -21,6 +22,7 @@ class SettingsScreen extends StatefulWidget {
     this.largeTextNotifier,
     this.voiceCueContext,
     this.deviceRuntime,
+    this.onSpeechPreferencesSaved,
   });
 
   @override
@@ -37,6 +39,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _cueContext = false;
   bool _saveHistory = true;
   bool _loading = true;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -66,37 +69,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _save() async {
-    await _db.setPreference(
-      AppConstants.prefTtsSpeed,
-      _ttsSpeed.toStringAsFixed(2),
-    );
-    await _db.setPreference(
-      AppConstants.prefTtsPitch,
-      _ttsPitch.toStringAsFixed(2),
-    );
-    await _db.setPreference(
-      AppConstants.prefHighContrast,
-      _highContrast.toString(),
-    );
-    await _db.setPreference(
-      AppConstants.prefSaveHistory,
-      _saveHistory.toString(),
-    );
-    await _db.setPreference(
-      AppConstants.prefLargeAppText,
-      _largeText.toString(),
-    );
-    await _db.setPreference(
-      AppConstants.prefVoiceCueContext,
-      _cueContext.toString(),
-    );
-    widget.voiceCueContext?.value = _cueContext;
-    widget.highContrastNotifier?.value = _highContrast;
-    widget.largeTextNotifier?.value = _largeText;
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Settings saved.')));
+    if (_saving) return;
+    final settings = widget;
+    final speed = _ttsSpeed.toStringAsFixed(2);
+    final pitch = _ttsPitch.toStringAsFixed(2);
+    final highContrast = _highContrast;
+    final largeText = _largeText;
+    final cueContext = _cueContext;
+    final saveHistory = _saveHistory;
+    setState(() => _saving = true);
+    try {
+      await _db.setPreferences({
+        AppConstants.prefTtsSpeed: speed,
+        AppConstants.prefTtsPitch: pitch,
+        AppConstants.prefHighContrast: highContrast.toString(),
+        AppConstants.prefLargeAppText: largeText.toString(),
+        AppConstants.prefVoiceCueContext: cueContext.toString(),
+        AppConstants.prefSaveHistory: saveHistory.toString(),
+      });
+      settings.onSpeechPreferencesSaved?.call((
+        speed: SpeechPreferences.speed(speed),
+        pitch: SpeechPreferences.pitch(pitch),
+      ));
+      settings.voiceCueContext?.value = cueContext;
+      settings.highContrastNotifier?.value = highContrast;
+      settings.largeTextNotifier?.value = largeText;
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Settings saved.')));
+      }
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save settings. Try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _clearHistory() async {
@@ -242,7 +253,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 12),
             ],
             ElevatedButton(
-              onPressed: _save,
+              onPressed: _saving ? null : _save,
               child: const Text('Save Settings'),
             ),
             const SizedBox(height: 12),

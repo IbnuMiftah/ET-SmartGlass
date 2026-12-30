@@ -8,10 +8,17 @@ class AndroidSpeechEngine implements SpeechEngine {
   static const _channel = MethodChannel('et_smartglass/android_speech');
   static const _chunkLimit = 4000;
 
-  final Future<String?> Function(String key) readPreference;
+  final Future<String?> Function(String key)? _readPreference;
+  final SpeechPlaybackSettings Function()? _currentSettings;
   int _generation = 0;
 
-  AndroidSpeechEngine({required this.readPreference});
+  AndroidSpeechEngine({
+    required Future<String?> Function(String key) this._readPreference,
+  }) : _currentSettings = null;
+
+  AndroidSpeechEngine.cached({
+    required SpeechPlaybackSettings Function() this._currentSettings,
+  }) : _readPreference = null;
 
   @override
   bool get isSimulated => false;
@@ -19,20 +26,28 @@ class AndroidSpeechEngine implements SpeechEngine {
   @override
   Future<void> speak(String text) async {
     final generation = ++_generation;
-    final preferences = await Future.wait([
-      readPreference(AppConstants.prefTtsSpeed),
-      readPreference(AppConstants.prefTtsPitch),
-    ]);
-    final rate = SpeechPreferences.speed(preferences[0]) * 2;
-    final pitch = SpeechPreferences.pitch(preferences[1]);
+    final current = _currentSettings;
+    final settings = current == null ? await _readStoredSettings() : current();
     for (final chunk in _chunks(text.trim())) {
       if (generation != _generation) return;
       await _channel.invokeMethod<void>('speak', {
         'text': chunk,
-        'rate': rate,
-        'pitch': pitch,
+        'rate': settings.speed * 2,
+        'pitch': settings.pitch,
       });
     }
+  }
+
+  Future<SpeechPlaybackSettings> _readStoredSettings() async {
+    final read = _readPreference!;
+    final preferences = await Future.wait([
+      read(AppConstants.prefTtsSpeed),
+      read(AppConstants.prefTtsPitch),
+    ]);
+    return (
+      speed: SpeechPreferences.speed(preferences[0]),
+      pitch: SpeechPreferences.pitch(preferences[1]),
+    );
   }
 
   @override

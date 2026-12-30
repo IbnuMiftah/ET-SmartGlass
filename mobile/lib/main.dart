@@ -12,6 +12,7 @@ import 'features/development/performance_screen.dart'
 import 'core/theme/app_theme.dart';
 import 'features/settings/services/device_runtime.dart';
 import 'features/settings/services/device_settings.dart';
+import 'features/voice/models/speech_preferences.dart';
 import 'features/voice/services/android_speech_engine.dart';
 import 'features/voice/services/speech_input_service.dart';
 import 'features/voice/services/voice_feedback_service.dart';
@@ -39,13 +40,31 @@ Future<void> main() async {
   }
 
   final android = !kIsWeb && Platform.isAndroid;
+  var speechPlayback = (
+    speed: SpeechPreferences.speedDefault,
+    pitch: SpeechPreferences.pitchDefault,
+  );
+  if (android) {
+    try {
+      final preferences = await Future.wait([
+        DatabaseService.instance.getPreference(AppConstants.prefTtsSpeed),
+        DatabaseService.instance.getPreference(AppConstants.prefTtsPitch),
+      ]);
+      speechPlayback = (
+        speed: SpeechPreferences.speed(preferences[0]),
+        pitch: SpeechPreferences.pitch(preferences[1]),
+      );
+    } on Exception {
+      debugPrint('Using default speech preferences.');
+    }
+  }
   final metrics = developmentToolsEnabled ? PerformanceMetrics() : null;
   final voice = android
       ? VoiceFeedbackService(
           metrics: metrics,
           cueContext: () => voiceCueContext.value,
-          engine: AndroidSpeechEngine(
-            readPreference: DatabaseService.instance.getPreference,
+          engine: AndroidSpeechEngine.cached(
+            currentSettings: () => speechPlayback,
           ),
         )
       : null;
@@ -70,6 +89,7 @@ Future<void> main() async {
         highContrastNotifier: highContrastNotifier,
         largeTextNotifier: largeTextNotifier,
         voiceCueContext: voiceCueContext,
+        onSpeechPreferencesSaved: (settings) => speechPlayback = settings,
         voice: voice,
         voiceInput: voiceInput,
         deviceRuntime: runtime,
