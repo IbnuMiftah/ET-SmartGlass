@@ -48,6 +48,9 @@ GoRouter createAppRouter({
   CameraImageSource? camera() =>
       deviceRuntime == null ? glassesCamera : deviceRuntime.camera;
 
+  GlassesBleController? bluetooth() =>
+      deviceRuntime == null ? glassesBle : deviceRuntime.ble;
+
   return GoRouter(
     initialLocation: RouteConstants.home,
     debugLogDiagnostics: kDebugMode,
@@ -103,6 +106,9 @@ GoRouter createAppRouter({
             key: ValueKey(camera()),
             glassesCamera: camera(),
             link: deviceRuntime?.cameraMonitor,
+            shutterEvents: bluetooth()?.profile.isEsp32Prototype == true
+                ? bluetooth()?.cameraShutterEvents
+                : null,
             configure: deviceRuntime == null
                 ? null
                 : () => unawaited(
@@ -150,7 +156,7 @@ GoRouter createAppRouter({
             controller: deviceRuntime == null
                 ? obstacleAlerts
                 : deviceRuntime.obstacleAlerts,
-            ble: deviceRuntime == null ? glassesBle : deviceRuntime.ble,
+            ble: bluetooth(),
           ),
         ),
       ),

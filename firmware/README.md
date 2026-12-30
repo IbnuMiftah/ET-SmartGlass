@@ -60,7 +60,9 @@ locally. Keep the network off the public internet and disable guest access and
 port forwarding. The camera serves unauthenticated HTTP on that network.
 Build and flash again. The serial log provides the IPv4 snapshot URL. In the
 phone app, enter that URL or discover `_etglass._tcp` using `/snapshot.jpg`
-with HTTPS switched off. Use the same local network for the phone and glasses.
+with HTTPS switched off. Use the Android debug APK for this HTTP endpoint and
+join the same local network on the phone and glasses. Release APKs require a
+camera endpoint with HTTPS and a trusted certificate.
 
 The firmware accepts `GET /snapshot.jpg` and returns a fresh JPEG whose first
 camera DMA buffer arrived during that request, or a 503 error. Camera work and

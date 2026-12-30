@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:et_smartglass/core/services/performance_metrics.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:et_smartglass/features/bluetooth/services/esp32_glasses_frame.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_profile.dart';
 import 'package:et_smartglass/features/bluetooth/services/glasses_ble_transport.dart';
 import 'package:et_smartglass/features/bluetooth/services/obstacle_alert_port.dart';
@@ -23,9 +24,13 @@ class GlassesBleController extends ChangeNotifier
   final Duration retryDelay;
   final int maxRetries;
   final DateTime Function() _clock;
+  final int Function() _elapsedMs;
 
   final _connection = StreamController<bool>.broadcast(sync: true);
   final _readings = StreamController<ObstacleReading>.broadcast();
+  final _cameraShutter = StreamController<void>.broadcast(sync: true);
+  Esp32NotificationWindow _esp32Window = Esp32NotificationWindow();
+  Timer? _healthTimer;
   final _peers = <String, GlassesBlePeer>{};
   StreamSubscription<GlassesBlePeer>? _scan;
   StreamSubscription<GlassesBleLink>? _link;
@@ -61,7 +66,16 @@ class GlassesBleController extends ChangeNotifier
     this.retryDelay = const Duration(seconds: 2),
     this.maxRetries = 4,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    int Function()? elapsedMs,
+  }) : _clock = clock ?? DateTime.now,
+       _elapsedMs = elapsedMs ?? _monotonicClock();
+
+  static int Function() _monotonicClock() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsedMilliseconds;
+  }
+
+  Stream<void> get cameraShutterEvents => _cameraShutter.stream;
 
   Iterable<GlassesBlePeer> get peers => List.unmodifiable(_peers.values);
   GlassesBlePeer? get selected => _selected;
@@ -221,6 +235,17 @@ class GlassesBleController extends ChangeNotifier
         },
       );
       if (packet == null) return;
+      if (packet.esp32Frame case final frame?) {
+        final notification = _esp32Window.accept(frame, _elapsedMs());
+        if (!notification.current) return;
+        if (notification.shutter && !isSimulated && _connected) {
+          _cameraShutter.add(null);
+        }
+        _healthTimer?.cancel();
+        _healthTimer = Timer(const Duration(seconds: 2), () {
+          _updateHealth(null);
+        });
+      }
       if (packet.reading.isValid) _retries = 0;
       nextHealth = packet.health;
       _readings.add(packet.reading);
@@ -235,8 +260,13 @@ class GlassesBleController extends ChangeNotifier
       );
     }
 
+    _updateHealth(nextHealth);
+  }
+
+  void _updateHealth(GlassesDeviceHealth? nextHealth) {
     if (health?.batteryPercent != nextHealth?.batteryPercent ||
-        health?.reportedStatus != nextHealth?.reportedStatus) {
+        health?.reportedStatus != nextHealth?.reportedStatus ||
+        health?.pitchDegrees != nextHealth?.pitchDegrees) {
       health = nextHealth;
       notifyListeners();
     }
@@ -304,6 +334,9 @@ class GlassesBleController extends ChangeNotifier
     _packets = null;
     _lastPacket = null;
     _lastSequence = null;
+    _esp32Window = Esp32NotificationWindow();
+    _healthTimer?.cancel();
+    _healthTimer = null;
     _linkedAt = null;
     _link = null;
     health = null;
@@ -346,6 +379,7 @@ class GlassesBleController extends ChangeNotifier
     unawaited(_closeLink());
     unawaited(_connection.close());
     unawaited(_readings.close());
+    unawaited(_cameraShutter.close());
     super.dispose();
   }
 }
