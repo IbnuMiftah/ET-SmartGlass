@@ -13,6 +13,7 @@ class _FakeSpeechToText extends SpeechToText {
   int listenCalls = 0;
   int stopCalls = 0;
   int cancelCalls = 0;
+  String? lastLocale;
   bool? lastOnDevice;
   bool? lastPartialResults;
   SpeechResultListener? onResult;
@@ -53,6 +54,7 @@ class _FakeSpeechToText extends SpeechToText {
     @Deprecated('Use SpeechListenOptions.sampleRate instead') sampleRate = 0,
     SpeechListenOptions? listenOptions,
   }) async {
+    lastLocale = listenOptions?.localeId;
     listenCalls++;
     listening = true;
     this.onResult = onResult;
@@ -82,6 +84,28 @@ class _FakeSpeechToText extends SpeechToText {
 }
 
 void main() {
+  for (final locale in ['', 'en_US', 'en_GB']) {
+    test('applies locale "$locale" and reports missing input pack', () async {
+      final speech = _FakeSpeechToText();
+      final service = SpeechInputService(speech: speech, localeId: locale);
+      final result = service.listenForCommand();
+      await pumpEventQueue();
+      expect(speech.lastLocale, locale.isEmpty ? null : locale);
+      speech.errorListener?.call(
+        SpeechRecognitionError('error_language_unavailable', true),
+      );
+      await expectLater(
+        result,
+        throwsA(
+          isA<VoiceInputException>().having(
+            (e) => e.message,
+            'message',
+            contains(locale.isEmpty ? 'device language' : locale),
+          ),
+        ),
+      );
+    });
+  }
   test("aliases preserve destinations and reject negated actions", () {
     expect(VoiceCommand.parse('Please read text!'), VoiceCommand.read);
     expect(VoiceCommand.parse('open describe scene'), VoiceCommand.describe);
