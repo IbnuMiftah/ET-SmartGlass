@@ -114,6 +114,7 @@ class SpeechInputService implements ManagedVoiceInput, SpokenCommandInput {
 
   final SpeechToText _speech;
   final bool onDevice;
+  final String localeId;
   final Duration sessionTimeout;
   _ListenSession? _current;
   Timer? _deadline;
@@ -121,6 +122,7 @@ class SpeechInputService implements ManagedVoiceInput, SpokenCommandInput {
   SpeechInputService({
     SpeechToText? speech,
     this.onDevice = defaultOnDevice,
+    this.localeId = const String.fromEnvironment('STT_LOCALE'),
     this.sessionTimeout = const Duration(seconds: 25),
   }) : _speech = speech ?? SpeechToText();
 
@@ -255,6 +257,7 @@ class SpeechInputService implements ManagedVoiceInput, SpokenCommandInput {
         },
         listenOptions: SpeechListenOptions(
           onDevice: onDevice,
+          localeId: localeId.trim().isEmpty ? null : localeId.trim(),
           partialResults: true,
           listenMode: mode,
           listenFor: const Duration(seconds: 18),
@@ -279,8 +282,17 @@ class SpeechInputService implements ManagedVoiceInput, SpokenCommandInput {
     return VoiceInputException(switch (errorMsg) {
       'error_no_match' || 'error_speech_timeout' => _noSpeechMessage,
       'error_permission' => 'Microphone permission is required.',
-      _ =>
-        'Speech recognition is unavailable. Check the installed speech language.',
+      'error_network' || 'error_network_timeout' =>
+        'Android reported a network error. Check offline speech recognition.',
+      'error_audio_error' => 'Android could not capture microphone audio.',
+      'error_busy' =>
+        'Speech recognizer busy. Close other voice apps and retry.',
+      'error_language_not_supported' || 'error_language_unavailable' =>
+        'Speech input unavailable for ${localeId.isEmpty ? "the device language" : localeId}. Check the offline recognition pack.',
+      'error_client' => 'Android recognition session failed. Try again.',
+      'error_too_many_requests' =>
+        'Too many recognition requests. Wait before retrying.',
+      _ => 'Android speech recognition unavailable. Check the speech service.',
     });
   }
 
