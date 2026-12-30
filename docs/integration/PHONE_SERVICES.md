@@ -25,9 +25,24 @@ warnings share the queue.
 
 Device evaluation still needs recognizer permission denial, missing language
 packs, offline dictation, TalkBack with app playback, Bluetooth earbuds and
-interruption on Android. OCR uses its existing Latin-script model. Scene
-descriptions still use the existing online API. Fresh offline scene
-description requires on-device inference from the AI owners.
+interruption on Android.
+
+## Offline scene descriptions
+
+On Android, pick a photo from the phone camera or gallery, or use **Capture
+from glasses** with the glasses camera connected. Tap **Describe offline** to
+check it with the bundled image-labeling and Latin-script text models. The
+models operate on one still at a time without a network or model download.
+Capturing from glasses still requires the local camera link. The phone speaks
+likely subjects and a short text excerpt through the same priority queue as
+other features. If the models find nothing clear, try a new photo. Use **Read**
+for a full text scan.
+
+Offline analysis runs on the phone and follows the **Save History** preference
+for successful results. Use **Describe** to send an image to the configured
+online service. Verify the offline mode on a freshly installed Android build
+with mobile data and internet disabled, first with a phone photo and then
+with a glasses capture over its local Wi-Fi link.
 
 ## Pedestrian routes
 
