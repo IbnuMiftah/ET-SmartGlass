@@ -157,6 +157,18 @@ class DatabaseService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<void> setPreferences(Map<String, String> values) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final MapEntry(:key, :value) in values.entries) {
+      batch.insert(AppConstants.tablePreferences, {
+        'key': key,
+        'value': value,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<void> close() async {
     final db = _db;
     if (db != null) {

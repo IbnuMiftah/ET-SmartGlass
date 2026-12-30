@@ -70,6 +70,34 @@ void main() {
     },
   );
 
+  test(
+    'cached settings apply to the first native call and refresh on save',
+    () async {
+      var settings = (speed: 0.7, pitch: 1.5);
+      final engine = AndroidSpeechEngine.cached(
+        currentSettings: () => settings,
+      );
+      final firstSpeech = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (calls.length == 1) await firstSpeech.future;
+        return null;
+      });
+
+      final warning = engine.speak('Obstacle ahead.');
+      expect(calls.single.arguments['text'], 'Obstacle ahead.');
+      expect(calls.single.arguments['rate'], 1.4);
+      expect(calls.single.arguments['pitch'], 1.5);
+      firstSpeech.complete();
+      await warning;
+
+      settings = (speed: 0.4, pitch: 1.0);
+      await engine.speak('Updated voice settings.');
+      expect(calls.last.arguments['rate'], 0.8);
+      expect(calls.last.arguments['pitch'], 1.0);
+    },
+  );
+
   test('rejects phrases containing commands without executing them', () {
     expect(VoiceCommand.parse(' Describe! '), VoiceCommand.describe);
     expect(VoiceCommand.parse('ASK.'), VoiceCommand.ask);

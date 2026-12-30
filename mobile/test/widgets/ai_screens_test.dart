@@ -15,6 +15,7 @@ import 'package:et_smartglass/features/ai_assistant/screens/describe_screen.dart
 import 'package:et_smartglass/features/ai_assistant/services/offline_scene_description.dart';
 import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
+import 'package:et_smartglass/features/voice/models/speech_preferences.dart';
 import 'package:et_smartglass/models/ai_responses.dart';
 
 const List<int> _valid1x1Png = <int>[
@@ -458,6 +459,7 @@ void main() {
         await dbService.setPreference(AppConstants.prefTtsSpeed, 'NaN');
         await dbService.setPreference(AppConstants.prefTtsPitch, '99');
       });
+      SpeechPlaybackSettings? playback;
       final detail = ValueNotifier(false);
       addTearDown(detail.dispose);
       await tester.pumpWidget(
@@ -465,6 +467,7 @@ void main() {
           home: SettingsScreen(
             databaseService: dbService,
             voiceCueContext: detail,
+            onSpeechPreferencesSaved: (saved) => playback = saved,
           ),
         ),
       );
@@ -479,6 +482,7 @@ void main() {
       await tester.tap(find.text('Save Settings'));
       await settleRealAsync(tester, doneWhen: () => detail.value);
       expect(detail.value, isTrue);
+      expect(playback, (speed: 0.5, pitch: 2.0));
       expect(
         await tester.runAsync(
           () => dbService.getPreference(AppConstants.prefVoiceCueContext),

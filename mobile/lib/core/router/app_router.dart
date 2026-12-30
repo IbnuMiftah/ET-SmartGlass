@@ -21,6 +21,7 @@ import 'package:et_smartglass/features/settings/screens/settings_screen.dart';
 import 'package:et_smartglass/features/settings/screens/device_settings_screen.dart';
 import 'package:et_smartglass/features/settings/services/device_runtime.dart';
 import 'package:et_smartglass/features/text_reader/screens/read_screen.dart';
+import 'package:et_smartglass/features/voice/models/speech_preferences.dart';
 import 'package:et_smartglass/features/voice/services/speech_input_service.dart';
 import 'package:et_smartglass/features/voice/services/voice_feedback_service.dart';
 
@@ -30,6 +31,7 @@ GoRouter createAppRouter({
   ValueNotifier<bool>? highContrastNotifier,
   ValueNotifier<bool>? largeTextNotifier,
   ValueNotifier<bool>? voiceCueContext,
+  ValueChanged<SpeechPlaybackSettings>? onSpeechPreferencesSaved,
   CameraImageSource? glassesCamera,
   VoiceFeedbackService? voice,
   ManagedVoiceInput? voiceInput,
@@ -167,6 +169,7 @@ GoRouter createAppRouter({
           highContrastNotifier: highContrastNotifier,
           largeTextNotifier: largeTextNotifier,
           voiceCueContext: voiceCueContext,
+          onSpeechPreferencesSaved: onSpeechPreferencesSaved,
           deviceRuntime: deviceRuntime,
         ),
       ),

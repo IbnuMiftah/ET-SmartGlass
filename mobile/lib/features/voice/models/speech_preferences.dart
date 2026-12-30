@@ -1,3 +1,5 @@
+typedef SpeechPlaybackSettings = ({double speed, double pitch});
+
 /// Applies the same finite preference bounds in Settings and the driver.
 class SpeechPreferences {
   static const speedDefault = 0.5;
