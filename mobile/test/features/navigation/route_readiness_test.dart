@@ -19,7 +19,7 @@ void main() {
           'status': 0,
           'legs': [
             {
-              'shape': 'g}cgPwfq|hAw|A_q@',
+              'shape': '_|cgP}xp|hAiuBghB',
               'maneuvers': [
                 {
                   'instruction': 'Walk toward the destination.',

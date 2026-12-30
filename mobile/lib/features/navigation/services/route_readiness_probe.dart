@@ -21,10 +21,10 @@ class RouteReadinessResult {
 
 /// Sends a fixed pair of public map coordinates. There is no location source.
 class RouteReadinessProbe {
-  static final sampleStart = GeoPoint(9.04650, 38.75750);
-  static final sampleFinish = GeoPoint(9.04800, 38.75830);
+  static final sampleStart = GeoPoint(9.046480, 38.757279);
+  static final sampleFinish = GeoPoint(9.048373, 38.758963);
   static const maxResponseBytes = ValhallaPedestrianRoutes.maxResponseBytes;
-  static const endpointToleranceMeters = 100.0;
+  static const endpointToleranceMeters = 25.0;
 
   final Uri endpoint;
   final Dio _dio;

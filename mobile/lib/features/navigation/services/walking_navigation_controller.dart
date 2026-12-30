@@ -24,8 +24,8 @@ class WalkingNavigationController extends ChangeNotifier {
   static const _offRouteMeters = 45.0;
   static const _endWithinMeters = 14.0;
   static const _rejoinWithinMeters = 25.0;
-  static const _routeOriginToleranceMeters = 80.0;
-  static const _routeDestinationToleranceMeters = 35.0;
+  static const _routeOriginToleranceMeters = _offRouteMeters;
+  static const _routeDestinationToleranceMeters = _arrivalWithinMeters;
   static const _arrivalWithinMeters = 25.0;
   static const _deviationDuration = Duration(seconds: 6);
   static const _maxDeviationGap = Duration(seconds: 5);
@@ -54,7 +54,6 @@ class WalkingNavigationController extends ChangeNotifier {
   LocationFix? _latestFix;
   GeoPoint? _destination;
   bool _allowRerouting = false;
-  bool _awaitingDestination = false;
   DateTime? _deviationStart;
   DateTime? _deviationEnd;
   int _deviatingFixes = 0;
@@ -181,6 +180,14 @@ class WalkingNavigationController extends ChangeNotifier {
       return;
     }
 
+    if (!_matchesTrip(steps, origin.point, destination)) {
+      _set(
+        WalkingStatus.noRoute,
+        'The mapped walking route does not reach the confirmed points. Try a nearby entrance or path.',
+      );
+      return;
+    }
+
     _steps = steps;
     _update(origin, countDeviation: false);
     _lastFixEvent = null;
@@ -256,10 +263,6 @@ class WalkingNavigationController extends ChangeNotifier {
   }
 
   void _follow(LocationFix fix, {required bool countDeviation}) {
-    if (_awaitingDestination) {
-      _checkArrival(fix);
-      return;
-    }
     var advanced = false;
     if (_steps[_step].distanceFrom(fix.point) > _offRouteMeters) {
       // Someone can miss a cue and still be walking along a later segment.
@@ -298,17 +301,19 @@ class WalkingNavigationController extends ChangeNotifier {
       if (_generation != generation) return;
       _set(WalkingStatus.guiding, 'Walking guidance active.');
       if (_generation == generation && status == WalkingStatus.guiding) {
-        _announce(instruction, expirePending: true);
+        _announce(instruction);
       }
     }
   }
 
   void _checkArrival(LocationFix fix) {
-    final destination = _destination;
-    if (destination == null ||
-        destination.distanceTo(fix.point) > _arrivalWithinMeters) {
-      _awaitingDestination = true;
-      _pause('The walking route ends away from the confirmed destination.');
+    final distance = _destination!.distanceTo(fix.point);
+    if (distance + fix.accuracyMeters > _arrivalWithinMeters) {
+      _pause(
+        distance <= _arrivalWithinMeters
+            ? 'Waiting for a more precise location near the destination.'
+            : 'The mapped path ends here. Check the confirmed destination.',
+      );
       return;
     }
     _clear();
@@ -389,11 +394,7 @@ class WalkingNavigationController extends ChangeNotifier {
         _locationPaused('GPS updates stopped. Guidance paused.');
         return;
       }
-      if (steps.isEmpty ||
-          steps.first.geometry.first.distanceTo(origin.point) >
-              _routeOriginToleranceMeters ||
-          steps.last.end.distanceTo(destination) >
-              _routeDestinationToleranceMeters ||
+      if (!_matchesTrip(steps, origin.point, destination) ||
           !steps.any(
             (step) => step.distanceFrom(latest.point) <= _rejoinWithinMeters,
           )) {
@@ -428,6 +429,17 @@ class WalkingNavigationController extends ChangeNotifier {
     }
   }
 
+  bool _matchesTrip(
+    List<WalkingStep> steps,
+    GeoPoint origin,
+    GeoPoint destination,
+  ) =>
+      steps.isNotEmpty &&
+      steps.first.geometry.first.distanceTo(origin) <=
+          _routeOriginToleranceMeters &&
+      steps.last.end.distanceTo(destination) <=
+          _routeDestinationToleranceMeters;
+
   Future<List<WalkingStep>> _route(
     GeoPoint origin,
     GeoPoint destination,
@@ -458,21 +470,19 @@ class WalkingNavigationController extends ChangeNotifier {
     _pause(message);
   }
 
-  void _announce(String instruction, {bool expirePending = false}) {
+  void _announce(String instruction) {
     final service = voice;
     if (service == null) return;
-    if (expirePending) {
-      _pendingCueTimer?.cancel();
-      final generation = _generation;
-      _pendingCueTimer = Timer(staleAfter, () {
-        if (_generation == generation && status == WalkingStatus.guiding) {
-          service.cancelPendingBySource(
-            _voiceSource,
-            priority: VoicePriority.navigation,
-          );
-        }
-      });
-    }
+    _pendingCueTimer?.cancel();
+    final generation = _generation;
+    _pendingCueTimer = Timer(staleAfter, () {
+      if (_generation == generation) {
+        service.cancelPendingBySource(
+          _voiceSource,
+          priority: VoicePriority.navigation,
+        );
+      }
+    });
     unawaited(
       service.enqueue(
         instruction,
@@ -495,15 +505,22 @@ class WalkingNavigationController extends ChangeNotifier {
     final hadGuidance =
         status == WalkingStatus.guiding ||
         status == WalkingStatus.recalculating;
-    if (status != WalkingStatus.paused || message != reason) {
-      _set(WalkingStatus.paused, reason);
+    if (status == WalkingStatus.paused && message == reason) return;
+    final changingStatus = status != WalkingStatus.paused;
+    if (changingStatus) _cancelCue();
+    if (generation != _generation) return;
+    _set(WalkingStatus.paused, reason);
+    if (hadGuidance &&
+        generation == _generation &&
+        status == WalkingStatus.paused) {
+      _announce('Walking guidance paused. Check your position.');
     }
-    if (hadGuidance && generation == _generation) {
-      _cancelCue();
-      if (generation == _generation && status == WalkingStatus.paused) {
-        _announce('Walking guidance paused. Check your position.');
-      }
-    }
+  }
+
+  void repeatDirection() {
+    final cue = instruction;
+    final fix = _latestFix;
+    if (cue != null && fix != null && _usable(fix)) _announce(cue);
   }
 
   void stop() {
@@ -530,7 +547,6 @@ class WalkingNavigationController extends ChangeNotifier {
     _latestFix = null;
     _destination = null;
     _allowRerouting = false;
-    _awaitingDestination = false;
     _lastReroute = null;
     _initialRequest?.cancel();
     _initialRequest = null;

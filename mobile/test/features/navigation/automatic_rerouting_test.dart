@@ -259,6 +259,7 @@ void main() {
       ]);
       await tester.pump();
       expect(fixture.guidance.instruction, isNull);
+      fixture.disposeGuidance();
     },
   );
 
